@@ -58,7 +58,8 @@ export default {
 
       const awardsMatch = path.match(/^\/api\/awards\/([a-z-]+)$/);
       if (awardsMatch) {
-        return jsonResponse(await getAwardsHub(req, env, awardsMatch[1]));
+        const year = url.searchParams.get("year") || "2026";
+        return jsonResponse(await getAwardsHub(req, env, awardsMatch[1], year));
       }
 
       const personMatch = path.match(/^\/api\/person\/(\d+)$/);
