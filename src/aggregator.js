@@ -25,15 +25,13 @@ async function cachedJson(req, env, keyUrl, ttlSeconds, fetcher) {
   const cache = edgeCache();
   const cacheKey = new Request(keyUrl, { method: "GET" });
 
-  // 1. Edge PoP Cache
   const edgeHit = await cache.match(cacheKey);
   if (edgeHit) {
     return edgeHit.json();
   }
 
-  // 2. Cloudflare Workers KV Cache
   const kv = kvCache(env);
-  const kvKey = `ci:${keyUrl.replace(/^https?:\/\/[^/]+/, "")}`;
+  const kvKey = `ci:v2:${keyUrl.replace(/^https?:\/\/[^/]+/, "")}`;
 
   if (kv) {
     try {
@@ -49,11 +47,10 @@ async function cachedJson(req, env, keyUrl, ttlSeconds, fetcher) {
         return kvHit;
       }
     } catch {
-      // Ignore KV read errors and fall back to upstream
+      // Ignore KV read errors
     }
   }
 
-  // 3. Upstream fetch
   const data = await fetcher();
   const bodyStr = JSON.stringify(data);
 
@@ -65,12 +62,11 @@ async function cachedJson(req, env, keyUrl, ttlSeconds, fetcher) {
   });
   await cache.put(cacheKey, res.clone());
 
-  // Write to KV (staying well under 25 MiB limit and ignoring write-quota errors)
   if (kv && bodyStr.length > 0 && bodyStr.length < 24_000_000) {
     try {
       await kv.put(kvKey, bodyStr, { expirationTtl: safeTtl });
     } catch {
-      // Ignore write quota or transient KV errors
+      // Ignore write-limit errors
     }
   }
 
@@ -84,7 +80,7 @@ async function safeFetchText(url, headers = {}, timeoutMs = 6000) {
     const r = await fetch(url, {
       signal: ctrl.signal,
       headers: {
-        "User-Agent": "CineInfoBot/1.0 (Cloudflare Worker)",
+        "User-Agent": "CineInfoBot/2.0 (Cloudflare Worker)",
         ...headers
       }
     });
@@ -127,7 +123,7 @@ export async function getHomeFeed(req, env) {
     const [
       trendingMovies,
       trendingTv,
-      topRatedMovies,
+      nowPlaying,
       upcomingMovies,
       onTheAirTv,
       tvmazeSchedule,
@@ -136,15 +132,15 @@ export async function getHomeFeed(req, env) {
     ] = await Promise.all([
       safeFetchJson(tmdbUrl("/trending/movie/day", tmdbKey)),
       safeFetchJson(tmdbUrl("/trending/tv/day", tmdbKey)),
-      safeFetchJson(tmdbUrl("/movie/top_rated", tmdbKey, { page: 1 })),
+      safeFetchJson(tmdbUrl("/movie/now_playing", tmdbKey, { page: 1 })),
       safeFetchJson(tmdbUrl("/movie/upcoming", tmdbKey, { page: 1 })),
       safeFetchJson(tmdbUrl("/tv/on_the_air", tmdbKey, { page: 1 })),
       safeFetchJson(`${TVMAZE_BASE}/schedule?date=${today}`),
-      fetchGoogleNewsRSS("cinema OR movie OR box office OR film studio"),
-      fetchGoogleNewsRSS("TV show OR television series OR streaming season")
+      fetchGoogleNewsRSS("cinema OR movie OR box office OR film festival"),
+      fetchGoogleNewsRSS("TV series OR streaming show OR season premiere")
     ]);
 
-    let episodes = (Array.isArray(tvmazeSchedule) ? tvmazeSchedule : []).slice(0, 24).map((ep) => ({
+    let episodes = (Array.isArray(tvmazeSchedule) ? tvmazeSchedule : []).slice(0, 30).map((ep) => ({
       id: ep.id,
       showName: ep.show?.name || "Series",
       network: ep.show?.network?.name || ep.show?.webChannel?.name || "Network/Stream",
@@ -153,6 +149,7 @@ export async function getHomeFeed(req, env) {
       episodeName: ep.name,
       airtime: ep.airtime || "TBA",
       airdate: ep.airdate || today,
+      image: ep.show?.image?.medium || "",
       summary: stripHtml(ep.summary || "")
     }));
 
@@ -166,18 +163,22 @@ export async function getHomeFeed(req, env) {
         episodeName: "Latest / Upcoming Episode",
         airtime: "Scheduled",
         airdate: show.first_air_date || today,
+        image: "",
         summary: show.overview || ""
       }));
     }
 
+    const spotlight = (trendingMovies?.results || []).find((m) => m.backdrop_path) || null;
+
     return {
+      spotlight,
       top10Movies: (trendingMovies?.results || []).slice(0, 10),
       top10Tv: (trendingTv?.results || []).slice(0, 10),
-      topRatedMovies: (topRatedMovies?.results || []).slice(0, 10),
+      inTheaters: (nowPlaying?.results || []).slice(0, 12),
       upcomingMovies: (upcomingMovies?.results || []).slice(0, 16),
       onTheAirTv: (onTheAirTv?.results || []).slice(0, 16),
       todayEpisodes: episodes,
-      news: mergeAndSortNews([...cinemaNews, ...tvNews]).slice(0, 30)
+      news: mergeAndSortNews([...cinemaNews, ...tvNews]).slice(0, 32)
     };
   });
 }
@@ -316,44 +317,316 @@ export async function getEpisodeDossier(req, env, tvId, seasonNumber, episodeNum
   );
 }
 
-export async function getAwardsHub(req, env, circuit) {
+const AWARDS_CATALOG = {
+  oscars: {
+    name: "Academy Awards (Oscars)",
+    badge: "98th Ceremony · Dolby Theatre",
+    accent: "#d4af37",
+    tagline: "Motion Picture Arts & Sciences — Best Picture, Directing, Acting & Craft",
+    query: "Oscars OR Academy Awards Best Picture winners nominees",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Best Picture & Director", winner: "One Battle After Another (Paul Thomas Anderson)", status: "Winner · 6 Oscars" },
+          { category: "Most Nominated (16 Noms)", winner: "Sinners (Ryan Coogler)", status: "Best Original Screenplay & Score" },
+          { category: "Best Actress", winner: "Jessie Buckley — Hamnet", status: "Winner" },
+          { category: "Best Costume & Makeup", winner: "Frankenstein (Guillermo del Toro)", status: "2 Wins" }
+        ],
+        titles: [
+          { q: "One Battle After Another", y: 2025, type: "movie", award: "Best Picture Winner" },
+          { q: "Sinners", y: 2025, type: "movie", award: "16 Nominations · Best Score" },
+          { q: "Hamnet", y: 2025, type: "movie", award: "Best Actress Winner" },
+          { q: "Marty Supreme", y: 2025, type: "movie", award: "9 Nominations" },
+          { q: "Frankenstein", y: 2025, type: "movie", award: "9 Nominations · 2 Wins" },
+          { q: "Sentimental Value", y: 2025, type: "movie", award: "9 Nominations" },
+          { q: "Bugonia", y: 2025, type: "movie", award: "Best Picture Nominee" },
+          { q: "Train Dreams", y: 2025, type: "movie", award: "Best Picture Nominee" },
+          { q: "F1", y: 2025, type: "movie", award: "4 Nominations" },
+          { q: "The Secret Agent", y: 2025, type: "movie", award: "Best Picture Nominee" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Best Picture & Director", winner: "Anora (Sean Baker)", status: "Winner · 5 Oscars" },
+          { category: "Best Actor & Cinematography", winner: "Adrien Brody — The Brutalist", status: "3 Wins" },
+          { category: "Best Adapted Screenplay", winner: "Conclave", status: "Winner" },
+          { category: "Best International Feature", winner: "I'm Still Here", status: "Winner" }
+        ],
+        titles: [
+          { q: "Anora", y: 2024, type: "movie", award: "Best Picture Winner" },
+          { q: "The Brutalist", y: 2024, type: "movie", award: "3 Oscars · Best Actor" },
+          { q: "Conclave", y: 2024, type: "movie", award: "Best Adapted Screenplay" },
+          { q: "Dune: Part Two", y: 2024, type: "movie", award: "Best Visual Effects & Sound" },
+          { q: "Wicked", y: 2024, type: "movie", award: "Best Costume & Production Design" },
+          { q: "The Substance", y: 2024, type: "movie", award: "Best Makeup & Hairstyling" },
+          { q: "A Complete Unknown", y: 2024, type: "movie", award: "8 Nominations" },
+          { q: "Emilia Pérez", y: 2024, type: "movie", award: "13 Nominations" }
+        ]
+      }
+    }
+  },
+  baftas: {
+    name: "BAFTA Film & TV Awards",
+    badge: "79th EE BAFTA Film Awards · Royal Festival Hall",
+    accent: "#c59b27",
+    tagline: "British Academy of Film and Television Arts — British & International Excellence",
+    query: "BAFTA awards film television winners nominees",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Best Film & Director", winner: "One Battle After Another (Paul Thomas Anderson)", status: "6 BAFTA Wins" },
+          { category: "Outstanding British Film", winner: "Hamnet (Chloé Zhao)", status: "Winner" },
+          { category: "Best Leading Actor", winner: "Robert Aramayo — I Swear", status: "Winner" },
+          { category: "Best Animated Film", winner: "Zootopia 2", status: "Winner" }
+        ],
+        titles: [
+          { q: "One Battle After Another", y: 2025, type: "movie", award: "Best Film · 6 Wins" },
+          { q: "Hamnet", y: 2025, type: "movie", award: "Outstanding British Film" },
+          { q: "Sinners", y: 2025, type: "movie", award: "13 Nominations · Best Score" },
+          { q: "Marty Supreme", y: 2025, type: "movie", award: "11 Nominations" },
+          { q: "Frankenstein", y: 2025, type: "movie", award: "8 Nominations · 3 Craft Wins" },
+          { q: "Sentimental Value", y: 2025, type: "movie", award: "Best Film Not in English" },
+          { q: "Bugonia", y: 2025, type: "movie", award: "5 Nominations" },
+          { q: "Zootopia 2", y: 2025, type: "movie", award: "Best Animated Film" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Best Film & British Film", winner: "Conclave", status: "4 BAFTA Wins" },
+          { category: "Best Director & Actor", winner: "Brady Corbet & Adrien Brody — The Brutalist", status: "4 BAFTA Wins" },
+          { category: "Best Actress", winner: "Mikey Madison — Anora", status: "Winner" },
+          { category: "Best Animated Film", winner: "Wallace & Gromit: Vengeance Most Fowl", status: "Winner" }
+        ],
+        titles: [
+          { q: "Conclave", y: 2024, type: "movie", award: "Best Film Winner" },
+          { q: "The Brutalist", y: 2024, type: "movie", award: "4 BAFTAs" },
+          { q: "Anora", y: 2024, type: "movie", award: "Best Actress Winner" },
+          { q: "Kneecap", y: 2024, type: "movie", award: "Outstanding Debut" },
+          { q: "Dune: Part Two", y: 2024, type: "movie", award: "Sound & VFX Winner" },
+          { q: "All We Imagine as Light", y: 2024, type: "movie", award: "Nominee" }
+        ]
+      }
+    }
+  },
+  "golden-globes": {
+    name: "Golden Globe Awards",
+    badge: "83rd Annual Ceremony · Beverly Hilton",
+    accent: "#e2b857",
+    tagline: "Hollywood Foreign Press — Motion Picture Drama, Musical/Comedy & Television",
+    query: "Golden Globes winners nominees motion picture television",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Motion Picture — Drama", winner: "Hamnet / Sinners Contenders", status: "Drama Slate" },
+          { category: "Motion Picture — Musical or Comedy", winner: "One Battle After Another / Marty Supreme", status: "Comedy/Musical Slate" },
+          { category: "Television — Drama Series", winner: "Severance / The Pitt / The White Lotus", status: "TV Drama" },
+          { category: "Television — Musical or Comedy", winner: "The Bear / Hacks / The Studio", status: "TV Comedy" }
+        ],
+        titles: [
+          { q: "One Battle After Another", y: 2025, type: "movie", award: "Musical/Comedy Frontrunner" },
+          { q: "Sinners", y: 2025, type: "movie", award: "Drama Contender" },
+          { q: "Hamnet", y: 2025, type: "movie", award: "Drama Contender" },
+          { q: "Marty Supreme", y: 2025, type: "movie", award: "Musical/Comedy" },
+          { q: "The Studio", y: 2025, type: "tv", award: "TV Comedy Contender" },
+          { q: "Severance", y: 2022, type: "tv", award: "TV Drama Contender" },
+          { q: "The White Lotus", y: 2021, type: "tv", award: "TV Drama Contender" },
+          { q: "Hacks", y: 2021, type: "tv", award: "TV Comedy Winner" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Best Motion Picture — Drama", winner: "The Brutalist", status: "Winner" },
+          { category: "Best Motion Picture — Musical/Comedy", winner: "Emilia Pérez", status: "Winner" },
+          { category: "Best TV Series — Drama", winner: "Shōgun", status: "4 Globe Wins" },
+          { category: "Best TV Series — Musical/Comedy", winner: "Hacks", status: "Winner" }
+        ],
+        titles: [
+          { q: "The Brutalist", y: 2024, type: "movie", award: "Best Drama Picture" },
+          { q: "Shōgun", y: 2024, type: "tv", award: "Best TV Drama" },
+          { q: "Hacks", y: 2021, type: "tv", award: "Best TV Comedy" },
+          { q: "Baby Reindeer", y: 2024, type: "tv", award: "Best Limited Series" },
+          { q: "Flow", y: 2024, type: "movie", award: "Best Animated Film" },
+          { q: "Challengers", y: 2024, type: "movie", award: "Best Original Score" }
+        ]
+      }
+    }
+  },
+  emmys: {
+    name: "Primetime Emmy Awards",
+    badge: "Television Academy · Peacock Theater",
+    accent: "#d99b26",
+    tagline: "Primetime Television Excellence — Drama, Comedy, Limited Series & Craft",
+    query: "Emmy awards outstanding drama comedy limited series winners",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Outstanding Comedy Series", winner: "The Bear / Hacks / Abbott Elementary / Nobody Wants This", status: "2026 Nominees" },
+          { category: "Outstanding Drama Series", winner: "Severance / The Last of Us / The White Lotus", status: "2026 Contenders" },
+          { category: "Outstanding Limited Series", winner: "Adolescence / Monsters", status: "2026 Contenders" },
+          { category: "Comedy Standout", winner: "Only Murders in the Building / Margo's Got Money Troubles", status: "2026 Slate" }
+        ],
+        titles: [
+          { q: "The Bear", y: 2022, type: "tv", award: "Outstanding Comedy Nominee" },
+          { q: "Hacks", y: 2021, type: "tv", award: "Outstanding Comedy Nominee" },
+          { q: "Abbott Elementary", y: 2021, type: "tv", award: "Outstanding Comedy Nominee" },
+          { q: "Nobody Wants This", y: 2024, type: "tv", award: "Outstanding Comedy Nominee" },
+          { q: "Only Murders in the Building", y: 2021, type: "tv", award: "Outstanding Comedy Nominee" },
+          { q: "Severance", y: 2022, type: "tv", award: "Drama Contender" },
+          { q: "The Studio", y: 2025, type: "tv", award: "Comedy Contender" },
+          { q: "The Pitt", y: 2025, type: "tv", award: "Drama Contender" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Outstanding Drama Series", winner: "Shōgun", status: "18 Emmy Wins (Record)" },
+          { category: "Outstanding Comedy Series", winner: "Hacks", status: "Winner" },
+          { category: "Outstanding Limited Series", winner: "Baby Reindeer", status: "Winner" },
+          { category: "Lead Actor in a Comedy", winner: "Jeremy Allen White — The Bear", status: "Winner" }
+        ],
+        titles: [
+          { q: "Shōgun", y: 2024, type: "tv", award: "Outstanding Drama Series" },
+          { q: "Hacks", y: 2021, type: "tv", award: "Outstanding Comedy Series" },
+          { q: "Baby Reindeer", y: 2024, type: "tv", award: "Outstanding Limited Series" },
+          { q: "The Bear", y: 2022, type: "tv", award: "11 Emmy Wins" },
+          { q: "Fallout", y: 2024, type: "tv", award: "16 Nominations" },
+          { q: "Ripley", y: 2024, type: "tv", award: "Best Directing Limited Series" }
+        ]
+      }
+    }
+  },
+  grammys: {
+    name: "Grammy Awards — Visual Media & Score",
+    badge: "Recording Academy · Soundtracks, Scores & Music Films",
+    accent: "#c9963b",
+    tagline: "Best Score Soundtrack for Visual Media, Compilation Soundtrack & Music Film",
+    query: "Grammy awards score soundtrack visual media film music winners",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Best Score Soundtrack (Visual Media)", winner: "Sinners (Ludwig Göransson) / Dune: Part Two (Hans Zimmer)", status: "Score Spotlight" },
+          { category: "Best Compilation Soundtrack", winner: "Wicked / A Complete Unknown / F1", status: "Soundtrack Spotlight" },
+          { category: "Best Song Written for Visual Media", winner: "Original Film & Series Anthems", status: "Visual Media" },
+          { category: "Best Music Film", winner: "Concert & Documentary Features", status: "Music Film" }
+        ],
+        titles: [
+          { q: "Sinners", y: 2025, type: "movie", award: "Ludwig Göransson Score" },
+          { q: "Dune: Part Two", y: 2024, type: "movie", award: "Hans Zimmer Score" },
+          { q: "Wicked", y: 2024, type: "movie", award: "Soundtrack Phenomenon" },
+          { q: "A Complete Unknown", y: 2024, type: "movie", award: "Compilation Soundtrack" },
+          { q: "Challengers", y: 2024, type: "movie", award: "Trent Reznor & Atticus Ross" },
+          { q: "The Wild Robot", y: 2024, type: "movie", award: "Kris Bowers Score" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Best Score Soundtrack (Visual Media)", winner: "Dune: Part Two — Hans Zimmer", status: "Winner" },
+          { category: "Best Compilation Soundtrack", winner: "Maestro — Bradley Cooper & Yannick Nézet-Séguin", status: "Winner" },
+          { category: "Best Song Written for Visual Media", winner: "It Never Went Away — American Symphony", status: "Winner" },
+          { category: "Best Music Film", winner: "American Symphony", status: "Winner" }
+        ],
+        titles: [
+          { q: "Dune: Part Two", y: 2024, type: "movie", award: "Best Score Soundtrack" },
+          { q: "Maestro", y: 2023, type: "movie", award: "Best Compilation Soundtrack" },
+          { q: "American Symphony", y: 2023, type: "movie", award: "Best Music Film" },
+          { q: "Oppenheimer", y: 2023, type: "movie", award: "Ludwig Göransson Score" },
+          { q: "Barbie", y: 2023, type: "movie", award: "Grammy Winning Soundtrack" }
+        ]
+      }
+    }
+  },
+  cannes: {
+    name: "Cannes Film Festival",
+    badge: "Festival de Cannes · Palais des Festivals",
+    accent: "#b84a4a",
+    tagline: "Palme d'Or, Grand Prix, Jury Prize & Un Certain Regard World Premieres",
+    query: "Cannes Film Festival Palme d'Or Grand Prix winners lineup",
+    years: {
+      "2026": {
+        highlights: [
+          { category: "Palme d'Or Winner", winner: "It Was Just an Accident (Jafar Panahi)", status: "Palme d'Or" },
+          { category: "Grand Prix", winner: "Sentimental Value (Joachim Trier)", status: "Grand Prix" },
+          { category: "Best Director & Actor", winner: "The Secret Agent (Kleber Mendonça Filho & Wagner Moura)", status: "Double Winner" },
+          { category: "Jury Prize", winner: "Sirāt (Oliver Laxe)", status: "Jury Prize" }
+        ],
+        titles: [
+          { q: "It Was Just an Accident", y: 2025, type: "movie", award: "Palme d'Or Winner" },
+          { q: "Sentimental Value", y: 2025, type: "movie", award: "Grand Prix Winner" },
+          { q: "The Secret Agent", y: 2025, type: "movie", award: "Best Director & Actor" },
+          { q: "Sirāt", y: 2025, type: "movie", award: "Jury Prize" },
+          { q: "Die, My Love", y: 2025, type: "movie", award: "In Competition" },
+          { q: "The Phoenician Scheme", y: 2025, type: "movie", award: "In Competition" }
+        ]
+      },
+      "2025": {
+        highlights: [
+          { category: "Palme d'Or Winner", winner: "Anora (Sean Baker)", status: "Palme d'Or" },
+          { category: "Grand Prix", winner: "All We Imagine as Light (Payal Kapadia)", status: "Grand Prix" },
+          { category: "Jury Prize", winner: "Emilia Pérez (Jacques Audiard)", status: "Jury Prize" },
+          { category: "Best Director", winner: "Miguel Gomes — Grand Tour", status: "Best Director" }
+        ],
+        titles: [
+          { q: "Anora", y: 2024, type: "movie", award: "Palme d'Or Winner" },
+          { q: "All We Imagine as Light", y: 2024, type: "movie", award: "Grand Prix Winner" },
+          { q: "Emilia Pérez", y: 2024, type: "movie", award: "Jury Prize & Ensemble" },
+          { q: "The Substance", y: 2024, type: "movie", award: "Best Screenplay" },
+          { q: "The Seed of the Sacred Fig", y: 2024, type: "movie", award: "Special Jury Prize" },
+          { q: "Parthenope", y: 2024, type: "movie", award: "In Competition" }
+        ]
+      }
+    }
+  }
+};
+
+async function resolveAwardEntry(entry, tmdbKey) {
+  const endpoint = entry.type === "tv" ? "/search/tv" : "/search/movie";
+  const params = { query: entry.q };
+  if (entry.y) {
+    if (entry.type === "tv") params.first_air_date_year = entry.y;
+    else params.year = entry.y;
+  }
+  let res = await safeFetchJson(tmdbUrl(endpoint, tmdbKey, params));
+  let hit = res?.results?.[0];
+  if (!hit && entry.y) {
+    res = await safeFetchJson(tmdbUrl(endpoint, tmdbKey, { query: entry.q }));
+    hit = res?.results?.[0];
+  }
+  if (!hit) return null;
+  return {
+    ...hit,
+    media_type: entry.type,
+    awardBadge: entry.award
+  };
+}
+
+export async function getAwardsHub(req, env, circuit, yearParam = "2026") {
   const origin = new URL(req.url).origin;
   const tmdbKey = getTmdbKey(env);
 
-  const valid = ["oscars", "baftas", "golden-globes", "emmys", "grammys", "cannes"];
-  const key = valid.includes(circuit) ? circuit : "oscars";
+  const key = AWARDS_CATALOG[circuit] ? circuit : "oscars";
+  const cfg = AWARDS_CATALOG[key];
+  const availableYears = Object.keys(cfg.years).sort((a, b) => Number(b) - Number(a));
+  const year = availableYears.includes(yearParam) ? yearParam : availableYears[0];
 
-  const labels = {
-    oscars: { name: "Academy Awards (Oscars)", query: "Oscars OR Academy Awards nominations winners" },
-    baftas: { name: "BAFTA Film & TV Awards", query: "BAFTA awards film television winners" },
-    "golden-globes": {
-      name: "Golden Globe Awards",
-      query: "Golden Globes winners nominees cinema TV"
-    },
-    emmys: { name: "Primetime Emmy Awards", query: "Emmy awards television series winners nominees" },
-    grammys: {
-      name: "Grammy Awards (Score & Soundtrack)",
-      query: "Grammy awards soundtrack film score music"
-    },
-    cannes: {
-      name: "Cannes Film Festival",
-      query: "Cannes Film Festival Palme d'Or lineup winners"
-    }
-  };
-
-  return cachedJson(req, env, `${origin}/__cache/awards/${key}`, 21600, async () => {
-    const [news, topMovies, topTv] = await Promise.all([
-      fetchGoogleNewsRSS(labels[key].query),
-      safeFetchJson(tmdbUrl("/movie/top_rated", tmdbKey, { page: 1 })),
-      safeFetchJson(tmdbUrl("/tv/top_rated", tmdbKey, { page: 1 }))
+  return cachedJson(req, env, `${origin}/__cache/awards/${key}/${year}`, 43200, async () => {
+    const yearData = cfg.years[year];
+    const [news, resolvedRaw] = await Promise.all([
+      fetchGoogleNewsRSS(cfg.query),
+      Promise.all(yearData.titles.map((t) => resolveAwardEntry(t, tmdbKey)))
     ]);
+
+    const resolvedTitles = resolvedRaw.filter(Boolean);
 
     return {
       circuit: key,
-      title: labels[key].name,
-      news: news.slice(0, 20),
-      featuredMovies: (topMovies?.results || []).slice(0, 10),
-      featuredTv: (topTv?.results || []).slice(0, 10)
+      title: cfg.name,
+      badge: cfg.badge,
+      accent: cfg.accent,
+      tagline: cfg.tagline,
+      year,
+      availableYears,
+      highlights: yearData.highlights,
+      featuredTitles: resolvedTitles,
+      news: news.slice(0, 18)
     };
   });
 }
@@ -381,6 +654,8 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
   if (typeof tmdbScore === "number" && tmdbScore > 0) {
     sources.push({
       source: "TMDb",
+      tag: "TMDB",
+      color: "#01b4e4",
       score: `${tmdbScore.toFixed(1)} / 10`,
       extra: tmdbVotes ? `${tmdbVotes.toLocaleString()} votes` : ""
     });
@@ -390,6 +665,8 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
     if (omdb.imdbRating && omdb.imdbRating !== "N/A") {
       sources.push({
         source: "IMDb",
+        tag: "IMDb",
+        color: "#f5c518",
         score: `${omdb.imdbRating} / 10`,
         extra: omdb.imdbVotes && omdb.imdbVotes !== "N/A" ? `${omdb.imdbVotes} votes` : ""
       });
@@ -397,6 +674,8 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
     if (omdb.Metascore && omdb.Metascore !== "N/A") {
       sources.push({
         source: "Metacritic",
+        tag: "META",
+        color: "#66cc33",
         score: `${omdb.Metascore} / 100`,
         extra: "Critic Metascore"
       });
@@ -406,8 +685,10 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
         if (r.Source === "Rotten Tomatoes") {
           sources.push({
             source: "Rotten Tomatoes (Critics)",
+            tag: "TOMATOMETER",
+            color: "#fa320a",
             score: r.Value,
-            extra: "Tomatometer"
+            extra: "Critic Consensus"
           });
         }
       }
@@ -428,8 +709,10 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
         const val = m[1].includes("out of") ? `${m[1].split(" ")[0]} / 5` : m[1];
         sources.push({
           source: "Letterboxd",
+          tag: "LBXD",
+          color: "#00e054",
           score: val,
-          extra: "Community rating"
+          extra: "Cinephile Average"
         });
       }
     }
@@ -450,8 +733,10 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
       if (audMatch && audMatch[1]) {
         sources.push({
           source: "Rotten Tomatoes (Audience)",
+          tag: "POPCORN",
+          color: "#ff8c24",
           score: `${audMatch[1]}%`,
-          extra: "Audience score"
+          extra: "Verified Audience"
         });
       }
     }
