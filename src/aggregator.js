@@ -1,6 +1,16 @@
 const TMDB_BASE = "https://api.themoviedb.org/3";
 const OMDB_BASE = "https://www.omdbapi.com";
 const TVMAZE_BASE = "https://api.tvmaze.com";
+const DEFAULT_TMDB_KEY = "439c478a771f35c05022f9feabcca01c";
+const DEFAULT_OMDB_KEY = "714d4451";
+
+function getTmdbKey(env) {
+  return (env?.TMDB_API_KEY || env?.TMDB_KEY || DEFAULT_TMDB_KEY).trim();
+}
+
+function getOmdbKey(env) {
+  return (env?.OMDB_API_KEY || env?.OMDB_KEY || DEFAULT_OMDB_KEY).trim();
+}
 
 function edgeCache() {
   return caches.default;
@@ -110,10 +120,7 @@ function tmdbUrl(path, apiKey, params = {}) {
 
 export async function getHomeFeed(req, env) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   return cachedJson(req, env, `${origin}/__cache/home`, 21600, async () => {
     const today = new Date().toISOString().slice(0, 10);
@@ -149,7 +156,6 @@ export async function getHomeFeed(req, env) {
       summary: stripHtml(ep.summary || "")
     }));
 
-    // Fallback to TMDb on-the-air shows if TVmaze schedule is empty on a given day
     if (!episodes.length && Array.isArray(onTheAirTv?.results)) {
       episodes = onTheAirTv.results.slice(0, 12).map((show) => ({
         id: show.id,
@@ -178,10 +184,7 @@ export async function getHomeFeed(req, env) {
 
 export async function searchAll(req, env, query) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   const q = (query || "").trim();
   if (!q) {
@@ -211,11 +214,8 @@ export async function searchAll(req, env, query) {
 
 export async function getTitleDossier(req, env, mediaType, id) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  const omdbKey = env?.OMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
+  const omdbKey = getOmdbKey(env);
 
   const type = mediaType === "tv" ? "tv" : "movie";
   return cachedJson(req, env, `${origin}/__cache/title/${type}/${id}`, 86400, async () => {
@@ -276,10 +276,7 @@ export async function getTitleDossier(req, env, mediaType, id) {
 
 export async function getSeasonDetails(req, env, tvId, seasonNumber) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   return cachedJson(req, env, `${origin}/__cache/tv/${tvId}/s/${seasonNumber}`, 86400, async () => {
     const [show, season] = await Promise.all([
@@ -292,10 +289,7 @@ export async function getSeasonDetails(req, env, tvId, seasonNumber) {
 
 export async function getEpisodeDossier(req, env, tvId, seasonNumber, episodeNumber) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   return cachedJson(
     req,
@@ -324,10 +318,7 @@ export async function getEpisodeDossier(req, env, tvId, seasonNumber, episodeNum
 
 export async function getAwardsHub(req, env, circuit) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   const valid = ["oscars", "baftas", "golden-globes", "emmys", "grammys", "cannes"];
   const key = valid.includes(circuit) ? circuit : "oscars";
@@ -369,10 +360,7 @@ export async function getAwardsHub(req, env, circuit) {
 
 export async function getPersonDossier(req, env, personId) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env?.TMDB_API_KEY;
-  if (!tmdbKey) {
-    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
-  }
+  const tmdbKey = getTmdbKey(env);
 
   return cachedJson(req, env, `${origin}/__cache/person/${personId}`, 86400, async () => {
     const person = await safeFetchJson(
