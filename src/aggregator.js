@@ -6,21 +6,64 @@ function edgeCache() {
   return caches.default;
 }
 
-async function cachedJson(req, keyUrl, ttlSeconds, fetcher) {
+function kvCache(env) {
+  return env?.CINEINFO_CACHE || null;
+}
+
+async function cachedJson(req, env, keyUrl, ttlSeconds, fetcher) {
+  const safeTtl = Math.max(60, Number(ttlSeconds) || 3600);
   const cache = edgeCache();
   const cacheKey = new Request(keyUrl, { method: "GET" });
-  const hit = await cache.match(cacheKey);
-  if (hit) {
-    return hit.json();
+
+  // 1. Edge PoP Cache
+  const edgeHit = await cache.match(cacheKey);
+  if (edgeHit) {
+    return edgeHit.json();
   }
+
+  // 2. Cloudflare Workers KV Cache
+  const kv = kvCache(env);
+  const kvKey = `ci:${keyUrl.replace(/^https?:\/\/[^/]+/, "")}`;
+
+  if (kv) {
+    try {
+      const kvHit = await kv.get(kvKey, { type: "json" });
+      if (kvHit && typeof kvHit === "object") {
+        const warmRes = new Response(JSON.stringify(kvHit), {
+          headers: {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": `public, max-age=${safeTtl}, s-maxage=${safeTtl}`
+          }
+        });
+        await cache.put(cacheKey, warmRes);
+        return kvHit;
+      }
+    } catch {
+      // Ignore KV read errors and fall back to upstream
+    }
+  }
+
+  // 3. Upstream fetch
   const data = await fetcher();
-  const res = new Response(JSON.stringify(data), {
+  const bodyStr = JSON.stringify(data);
+
+  const res = new Response(bodyStr, {
     headers: {
       "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": `public, max-age=${ttlSeconds}, s-maxage=${ttlSeconds}`
+      "Cache-Control": `public, max-age=${safeTtl}, s-maxage=${safeTtl}`
     }
   });
-  await cache.put(cacheKey, res);
+  await cache.put(cacheKey, res.clone());
+
+  // Write to KV (staying well under 25 MiB limit and ignoring write-quota errors)
+  if (kv && bodyStr.length > 0 && bodyStr.length < 24_000_000) {
+    try {
+      await kv.put(kvKey, bodyStr, { expirationTtl: safeTtl });
+    } catch {
+      // Ignore write quota or transient KV errors
+    }
+  }
+
   return data;
 }
 
@@ -67,12 +110,12 @@ function tmdbUrl(path, apiKey, params = {}) {
 
 export async function getHomeFeed(req, env) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
+  const tmdbKey = env?.TMDB_API_KEY;
   if (!tmdbKey) {
     throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
   }
 
-  return cachedJson(req, `${origin}/__cache/home`, 900, async () => {
+  return cachedJson(req, env, `${origin}/__cache/home`, 21600, async () => {
     const today = new Date().toISOString().slice(0, 10);
     const [
       trendingMovies,
@@ -94,23 +137,40 @@ export async function getHomeFeed(req, env) {
       fetchGoogleNewsRSS("TV show OR television series OR streaming season")
     ]);
 
+    let episodes = (Array.isArray(tvmazeSchedule) ? tvmazeSchedule : []).slice(0, 24).map((ep) => ({
+      id: ep.id,
+      showName: ep.show?.name || "Series",
+      network: ep.show?.network?.name || ep.show?.webChannel?.name || "Network/Stream",
+      season: ep.season,
+      number: ep.number,
+      episodeName: ep.name,
+      airtime: ep.airtime || "TBA",
+      airdate: ep.airdate || today,
+      summary: stripHtml(ep.summary || "")
+    }));
+
+    // Fallback to TMDb on-the-air shows if TVmaze schedule is empty on a given day
+    if (!episodes.length && Array.isArray(onTheAirTv?.results)) {
+      episodes = onTheAirTv.results.slice(0, 12).map((show) => ({
+        id: show.id,
+        showName: show.name || "Series",
+        network: "Streaming / TV",
+        season: null,
+        number: null,
+        episodeName: "Latest / Upcoming Episode",
+        airtime: "Scheduled",
+        airdate: show.first_air_date || today,
+        summary: show.overview || ""
+      }));
+    }
+
     return {
       top10Movies: (trendingMovies?.results || []).slice(0, 10),
       top10Tv: (trendingTv?.results || []).slice(0, 10),
       topRatedMovies: (topRatedMovies?.results || []).slice(0, 10),
       upcomingMovies: (upcomingMovies?.results || []).slice(0, 16),
       onTheAirTv: (onTheAirTv?.results || []).slice(0, 16),
-      todayEpisodes: (Array.isArray(tvmazeSchedule) ? tvmazeSchedule : []).slice(0, 24).map((ep) => ({
-        id: ep.id,
-        showName: ep.show?.name || "Series",
-        network: ep.show?.network?.name || ep.show?.webChannel?.name || "Network/Stream",
-        season: ep.season,
-        number: ep.number,
-        episodeName: ep.name,
-        airtime: ep.airtime || "TBA",
-        airdate: ep.airdate || today,
-        summary: stripHtml(ep.summary || "")
-      })),
+      todayEpisodes: episodes,
       news: mergeAndSortNews([...cinemaNews, ...tvNews]).slice(0, 30)
     };
   });
@@ -118,37 +178,51 @@ export async function getHomeFeed(req, env) {
 
 export async function searchAll(req, env, query) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
-  const q = (query || "").trim();
-  if (!q) return { movies: [], tv: [], people: [], collections: [] };
+  const tmdbKey = env?.TMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
-  return cachedJson(req, `${origin}/__cache/search?q=${encodeURIComponent(q.toLowerCase())}`, 600, async () => {
-    const [multi, cols] = await Promise.all([
-      safeFetchJson(tmdbUrl("/search/multi", tmdbKey, { query: q, include_adult: false })),
-      safeFetchJson(tmdbUrl("/search/collection", tmdbKey, { query: q }))
-    ]);
-    const results = multi?.results || [];
-    return {
-      movies: results.filter((r) => r.media_type === "movie").slice(0, 12),
-      tv: results.filter((r) => r.media_type === "tv").slice(0, 12),
-      people: results.filter((r) => r.media_type === "person").slice(0, 12),
-      collections: (cols?.results || []).slice(0, 8)
-    };
-  });
+  const q = (query || "").trim();
+  if (!q) {
+    return { movies: [], tv: [], people: [], collections: [] };
+  }
+
+  return cachedJson(
+    req,
+    env,
+    `${origin}/__cache/search?q=${encodeURIComponent(q.toLowerCase())}`,
+    3600,
+    async () => {
+      const [multi, cols] = await Promise.all([
+        safeFetchJson(tmdbUrl("/search/multi", tmdbKey, { query: q, include_adult: false })),
+        safeFetchJson(tmdbUrl("/search/collection", tmdbKey, { query: q }))
+      ]);
+      const results = multi?.results || [];
+      return {
+        movies: results.filter((r) => r.media_type === "movie").slice(0, 12),
+        tv: results.filter((r) => r.media_type === "tv").slice(0, 12),
+        people: results.filter((r) => r.media_type === "person").slice(0, 12),
+        collections: (cols?.results || []).slice(0, 8)
+      };
+    }
+  );
 }
 
 export async function getTitleDossier(req, env, mediaType, id) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  const omdbKey = env.OMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
+  const tmdbKey = env?.TMDB_API_KEY;
+  const omdbKey = env?.OMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
   const type = mediaType === "tv" ? "tv" : "movie";
-  return cachedJson(req, `${origin}/__cache/title/${type}/${id}`, 1800, async () => {
-    const append = type === "movie"
-      ? "credits,videos,reviews,recommendations,external_ids,release_dates"
-      : "credits,videos,reviews,recommendations,external_ids,content_ratings";
+  return cachedJson(req, env, `${origin}/__cache/title/${type}/${id}`, 86400, async () => {
+    const append =
+      type === "movie"
+        ? "credits,videos,reviews,recommendations,external_ids,release_dates"
+        : "credits,videos,reviews,recommendations,external_ids,content_ratings";
 
     const details = await safeFetchJson(tmdbUrl(`/${type}/${id}`, tmdbKey, { append_to_response: append }));
     if (!details || details.success === false) {
@@ -161,13 +235,17 @@ export async function getTitleDossier(req, env, mediaType, id) {
 
     const [omdb, collectionData, wikiSections, titleNews] = await Promise.all([
       imdbId && omdbKey
-        ? safeFetchJson(`${OMDB_BASE}/?apikey=${encodeURIComponent(omdbKey)}&i=${encodeURIComponent(imdbId)}&plot=full`)
+        ? safeFetchJson(
+            `${OMDB_BASE}/?apikey=${encodeURIComponent(omdbKey)}&i=${encodeURIComponent(imdbId)}&plot=full`
+          )
         : null,
       type === "movie" && details.belongs_to_collection?.id
         ? safeFetchJson(tmdbUrl(`/collection/${details.belongs_to_collection.id}`, tmdbKey))
         : null,
       fetchWikipediaDossier(titleName, year, type),
-      fetchGoogleNewsRSS(`"${titleName}" ${year} (${type === "tv" ? "TV OR series OR episode" : "movie OR film"})`)
+      fetchGoogleNewsRSS(
+        `"${titleName}" ${year} (${type === "tv" ? "TV OR series OR episode" : "movie OR film"})`
+      )
     ]);
 
     const externalRatings = await fetchExternalRatings({
@@ -198,10 +276,12 @@ export async function getTitleDossier(req, env, mediaType, id) {
 
 export async function getSeasonDetails(req, env, tvId, seasonNumber) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
+  const tmdbKey = env?.TMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
-  return cachedJson(req, `${origin}/__cache/tv/${tvId}/s/${seasonNumber}`, 1800, async () => {
+  return cachedJson(req, env, `${origin}/__cache/tv/${tvId}/s/${seasonNumber}`, 86400, async () => {
     const [show, season] = await Promise.all([
       safeFetchJson(tmdbUrl(`/tv/${tvId}`, tmdbKey)),
       safeFetchJson(tmdbUrl(`/tv/${tvId}/season/${seasonNumber}`, tmdbKey))
@@ -212,13 +292,16 @@ export async function getSeasonDetails(req, env, tvId, seasonNumber) {
 
 export async function getEpisodeDossier(req, env, tvId, seasonNumber, episodeNumber) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
+  const tmdbKey = env?.TMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
   return cachedJson(
     req,
+    env,
     `${origin}/__cache/tv/${tvId}/s/${seasonNumber}/e/${episodeNumber}`,
-    1800,
+    86400,
     async () => {
       const [show, episode] = await Promise.all([
         safeFetchJson(tmdbUrl(`/tv/${tvId}`, tmdbKey)),
@@ -241,8 +324,10 @@ export async function getEpisodeDossier(req, env, tvId, seasonNumber, episodeNum
 
 export async function getAwardsHub(req, env, circuit) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
+  const tmdbKey = env?.TMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
   const valid = ["oscars", "baftas", "golden-globes", "emmys", "grammys", "cannes"];
   const key = valid.includes(circuit) ? circuit : "oscars";
@@ -250,13 +335,22 @@ export async function getAwardsHub(req, env, circuit) {
   const labels = {
     oscars: { name: "Academy Awards (Oscars)", query: "Oscars OR Academy Awards nominations winners" },
     baftas: { name: "BAFTA Film & TV Awards", query: "BAFTA awards film television winners" },
-    "golden-globes": { name: "Golden Globe Awards", query: "Golden Globes winners nominees cinema TV" },
+    "golden-globes": {
+      name: "Golden Globe Awards",
+      query: "Golden Globes winners nominees cinema TV"
+    },
     emmys: { name: "Primetime Emmy Awards", query: "Emmy awards television series winners nominees" },
-    grammys: { name: "Grammy Awards (Score & Soundtrack)", query: "Grammy awards soundtrack film score music" },
-    cannes: { name: "Cannes Film Festival", query: "Cannes Film Festival Palme d'Or lineup winners" }
+    grammys: {
+      name: "Grammy Awards (Score & Soundtrack)",
+      query: "Grammy awards soundtrack film score music"
+    },
+    cannes: {
+      name: "Cannes Film Festival",
+      query: "Cannes Film Festival Palme d'Or lineup winners"
+    }
   };
 
-  return cachedJson(req, `${origin}/__cache/awards/${key}`, 1800, async () => {
+  return cachedJson(req, env, `${origin}/__cache/awards/${key}`, 21600, async () => {
     const [news, topMovies, topTv] = await Promise.all([
       fetchGoogleNewsRSS(labels[key].query),
       safeFetchJson(tmdbUrl("/movie/top_rated", tmdbKey, { page: 1 })),
@@ -275,10 +369,12 @@ export async function getAwardsHub(req, env, circuit) {
 
 export async function getPersonDossier(req, env, personId) {
   const origin = new URL(req.url).origin;
-  const tmdbKey = env.TMDB_API_KEY;
-  if (!tmdbKey) throw new Error("Missing TMDB_API_KEY secret.");
+  const tmdbKey = env?.TMDB_API_KEY;
+  if (!tmdbKey) {
+    throw new Error("Missing TMDB_API_KEY secret in Cloudflare Worker.");
+  }
 
-  return cachedJson(req, `${origin}/__cache/person/${personId}`, 3600, async () => {
+  return cachedJson(req, env, `${origin}/__cache/person/${personId}`, 86400, async () => {
     const person = await safeFetchJson(
       tmdbUrl(`/person/${personId}`, tmdbKey, { append_to_response: "combined_credits,external_ids" })
     );
@@ -330,11 +426,15 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
     }
   }
 
-  // Letterboxd lookup via IMDb ID redirect
   if (imdbId) {
-    const lbHtml = await safeFetchText(`https://letterboxd.com/imdb/${encodeURIComponent(imdbId)}/`, {}, 4500);
+    const lbHtml = await safeFetchText(
+      `https://letterboxd.com/imdb/${encodeURIComponent(imdbId)}/`,
+      {},
+      4500
+    );
     if (lbHtml) {
-      const m = lbHtml.match(/name="twitter:data2"[^>]*content="([^"]+)"/i) ||
+      const m =
+        lbHtml.match(/name="twitter:data2"[^>]*content="([^"]+)"/i) ||
         lbHtml.match(/Weighted average of ([\d.]+) out of 5/i);
       if (m && m[1]) {
         const val = m[1].includes("out of") ? `${m[1].split(" ")[0]} / 5` : m[1];
@@ -347,10 +447,16 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
     }
   }
 
-  // Rotten Tomatoes Audience / page score lookup via slug search
   if (title) {
-    const slug = `${title} ${year}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
-    const rtHtml = await safeFetchText(`https://www.rottentomatoes.com/m/${encodeURIComponent(slug)}`, {}, 4500);
+    const slug = `${title} ${year}`
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "_")
+      .replace(/^_|_$/g, "");
+    const rtHtml = await safeFetchText(
+      `https://www.rottentomatoes.com/m/${encodeURIComponent(slug)}`,
+      {},
+      4500
+    );
     if (rtHtml) {
       const audMatch = rtHtml.match(/"audienceScore":\s*\{"score":"?(\d+)"?/i);
       if (audMatch && audMatch[1]) {
@@ -371,12 +477,16 @@ async function fetchExternalRatings({ imdbId, title, year, tmdbScore, tmdbVotes,
 }
 
 async function fetchWikipediaDossier(title, year, kind) {
-  if (!title) return { extract: "", production: "", reception: "", controversies: "", url: "" };
+  if (!title) {
+    return { summary: "", production: "", reception: "", controversies: "", url: "" };
+  }
   const suffix = kind === "movie" ? ` (${year} film)` : kind === "tv" ? " (TV series)" : "";
   const candidates = suffix ? [`${title}${suffix}`, title] : [title];
 
   for (const candidate of candidates) {
-    const apiUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(candidate)}&prop=text|sections&format=json&origin=*`;
+    const apiUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(
+      candidate
+    )}&prop=text|sections&format=json&origin=*`;
     const data = await safeFetchJson(apiUrl, {}, 5000);
     const html = data?.parse?.text?.["*"];
     if (html) {
@@ -385,13 +495,29 @@ async function fetchWikipediaDossier(title, year, kind) {
       return {
         url: `https://en.wikipedia.org/wiki/${encodeURIComponent(candidate.replace(/ /g, "_"))}`,
         summary: cleanText.slice(0, 1200),
-        production: extractTopicWindow(cleanText, lower, ["production", "filming", "development", "casting"]),
-        controversies: extractTopicWindow(cleanText, lower, ["controversy", "controversies", "scandal", "criticism", "backlash"]),
-        reception: extractTopicWindow(cleanText, lower, ["reception", "critical response", "box office", "accolades"])
+        production: extractTopicWindow(cleanText, lower, [
+          "production",
+          "filming",
+          "development",
+          "casting"
+        ]),
+        controversies: extractTopicWindow(cleanText, lower, [
+          "controversy",
+          "controversies",
+          "scandal",
+          "criticism",
+          "backlash"
+        ]),
+        reception: extractTopicWindow(cleanText, lower, [
+          "reception",
+          "critical response",
+          "box office",
+          "accolades"
+        ])
       };
     }
   }
-  return { extract: "", production: "", reception: "", controversies: "", url: "" };
+  return { summary: "", production: "", reception: "", controversies: "", url: "" };
 }
 
 function extractTopicWindow(fullText, lowerText, keywords) {
@@ -406,7 +532,9 @@ function extractTopicWindow(fullText, lowerText, keywords) {
 }
 
 async function fetchGoogleNewsRSS(query) {
-  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(query)}&hl=en-US&gl=US&ceid=US:en`;
+  const rssUrl = `https://news.google.com/rss/search?q=${encodeURIComponent(
+    query
+  )}&hl=en-US&gl=US&ceid=US:en`;
   const xml = await safeFetchText(rssUrl, {}, 5000);
   if (!xml) return [];
   const items = [];
