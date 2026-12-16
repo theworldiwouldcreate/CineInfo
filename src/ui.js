@@ -4,7 +4,7 @@ export function renderAppHtml() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CineInfo — Cinema Intelligence, Ratings, Awards & Dossiers</title>
+  <title>CineInfo — Box Office, Ratings, Episode Dossiers & Awards</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -13,7 +13,6 @@ export function renderAppHtml() {
       --bg: #0c0e13;
       --surface: #141720;
       --surface-2: #1c202c;
-      --surface-3: #242938;
       --text: #eef1f7;
       --muted: #939db0;
       --border: rgba(255, 255, 255, 0.09);
@@ -28,7 +27,6 @@ export function renderAppHtml() {
       --bg: #f4f2ed;
       --surface: #ffffff;
       --surface-2: #ece9e1;
-      --surface-3: #e2ded4;
       --text: #15171c;
       --muted: #5a606e;
       --border: rgba(21, 23, 28, 0.11);
@@ -48,26 +46,76 @@ export function renderAppHtml() {
       line-height: 1.55;
       -webkit-font-smoothing: antialiased;
     }
-    h1, h2, h3, .serif {
-      font-family: "Fraunces", Georgia, serif;
-      letter-spacing: -0.02em;
-    }
+    h1, h2, h3, .serif { font-family: "Fraunces", Georgia, serif; letter-spacing: -0.02em; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
     button, input { font: inherit; color: inherit; }
+
+    /* Centered Cinema Reel Loader */
+    .center-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 80;
+      background: rgba(12, 14, 19, 0.72);
+      backdrop-filter: blur(6px);
+      display: none;
+      place-items: center;
+    }
+    [data-theme="light"] .center-loader { background: rgba(244, 242, 237, 0.78); }
+    .center-loader.active { display: grid; }
+    .loader-box {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 26px 34px;
+      border-radius: 18px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.4);
+    }
+    .reel-spinner {
+      width: 54px;
+      height: 54px;
+      border-radius: 50%;
+      border: 4px solid var(--accent);
+      position: relative;
+      animation: spinReel 1.15s linear infinite;
+    }
+    .reel-spinner::before, .reel-spinner::after {
+      content: "";
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      top: 50%;
+      transform: translateY(-50%);
+    }
+    .reel-spinner::before { left: 7px; }
+    .reel-spinner::after { right: 7px; }
+    @keyframes spinReel {
+      to { transform: rotate(360deg); }
+    }
+    .loader-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--muted);
+      letter-spacing: 0.02em;
+    }
 
     /* Header */
     .topbar {
       position: sticky;
       top: 0;
       z-index: 50;
-      background: rgba(12, 14, 19, 0.86);
+      background: rgba(12, 14, 19, 0.88);
       backdrop-filter: blur(14px);
       -webkit-backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
       padding: 10px 18px;
     }
-    [data-theme="light"] .topbar { background: rgba(244, 242, 237, 0.9); }
+    [data-theme="light"] .topbar { background: rgba(244, 242, 237, 0.92); }
     .topbar-inner {
       max-width: 1360px;
       margin: 0 auto;
@@ -109,7 +157,6 @@ export function renderAppHtml() {
       font-weight: 600;
       color: var(--muted);
       white-space: nowrap;
-      transition: all 0.15s ease;
     }
     .nav-btn.active, .nav-btn:hover {
       color: var(--text);
@@ -135,7 +182,7 @@ export function renderAppHtml() {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      max-height: 440px;
+      max-height: 460px;
       overflow-y: auto;
       z-index: 60;
       display: none;
@@ -152,15 +199,34 @@ export function renderAppHtml() {
       background: var(--surface-2);
     }
     .search-item {
-      padding: 9px 14px;
+      padding: 8px 14px;
       border-bottom: 1px solid var(--border);
       cursor: pointer;
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
     }
     .search-item:hover { background: var(--accent-soft); }
+    .search-thumb {
+      width: 36px;
+      height: 52px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: var(--surface-2);
+      flex-shrink: 0;
+    }
+    .search-meta { flex: 1; min-width: 0; }
+    .search-title { font-weight: 700; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .search-sub { font-size: 0.76rem; color: var(--muted); }
+    .type-pill {
+      font-size: 0.65rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--accent);
+    }
     .theme-btn {
       background: var(--surface-2);
       border: 1px solid var(--border);
@@ -186,24 +252,9 @@ export function renderAppHtml() {
       background-position: center 22%;
       margin-bottom: 26px;
     }
-    .spotlight::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: var(--hero-grad);
-    }
-    .spotlight::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      background: var(--hero-bottom);
-    }
-    .spotlight-content {
-      position: relative;
-      z-index: 2;
-      padding: 28px;
-      max-width: 680px;
-    }
+    .spotlight::before { content: ""; position: absolute; inset: 0; background: var(--hero-grad); }
+    .spotlight::after { content: ""; position: absolute; inset: 0; background: var(--hero-bottom); }
+    .spotlight-content { position: relative; z-index: 2; padding: 28px; max-width: 680px; }
     .kicker {
       display: inline-flex;
       align-items: center;
@@ -211,7 +262,7 @@ export function renderAppHtml() {
       font-size: 0.72rem;
       font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.1em;
+      letter-spacing: 0.08em;
       padding: 4px 10px;
       border-radius: 999px;
       background: var(--accent-soft);
@@ -219,11 +270,7 @@ export function renderAppHtml() {
       border: 1px solid var(--accent);
       margin-bottom: 10px;
     }
-    .spotlight-title {
-      font-size: clamp(1.65rem, 3.2vw, 2.55rem);
-      line-height: 1.12;
-      margin: 0 0 10px;
-    }
+    .spotlight-title { font-size: clamp(1.65rem, 3.2vw, 2.55rem); line-height: 1.12; margin: 0 0 10px; }
     .spotlight-desc {
       color: var(--muted);
       font-size: 0.94rem;
@@ -256,6 +303,47 @@ export function renderAppHtml() {
     }
     .sec-head h2 { margin: 0; font-size: 1.32rem; }
     .sec-sub { font-size: 0.8rem; color: var(--muted); }
+
+    /* Box Office Board */
+    .bo-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 12px;
+    }
+    .bo-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      cursor: pointer;
+    }
+    .bo-card:hover { border-color: var(--accent); }
+    .bo-rank {
+      font-family: "Fraunces", serif;
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: var(--accent);
+      width: 28px;
+      text-align: center;
+      flex-shrink: 0;
+    }
+    .bo-poster {
+      width: 44px;
+      height: 64px;
+      border-radius: 6px;
+      object-fit: cover;
+      background: var(--surface-2);
+      flex-shrink: 0;
+    }
+    .bo-gross {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: #4cc38a;
+      margin-top: 2px;
+    }
 
     /* Poster Rails & Ranked Cards */
     .rail {
@@ -309,7 +397,7 @@ export function renderAppHtml() {
       bottom: 8px;
       left: 8px;
       right: 8px;
-      background: rgba(12, 14, 19, 0.9);
+      background: rgba(12, 14, 19, 0.92);
       color: #f7e3a1;
       border: 1px solid rgba(224, 169, 67, 0.45);
       font-size: 0.7rem;
@@ -321,6 +409,46 @@ export function renderAppHtml() {
     .card-body { padding: 10px 11px; }
     .card-title { font-weight: 700; font-size: 0.92rem; line-height: 1.3; }
     .card-sub { color: var(--muted); font-size: 0.78rem; margin-top: 4px; }
+
+    /* Compact Video Thumbnail Cards */
+    .vid-rail {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 12px;
+    }
+    .vid-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      cursor: pointer;
+    }
+    .vid-card:hover { border-color: var(--accent); }
+    .vid-thumb-wrap {
+      position: relative;
+      aspect-ratio: 16 / 9;
+      background: #000;
+    }
+    .vid-thumb { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .vid-play {
+      position: absolute;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: rgba(0,0,0,0.28);
+      font-size: 1.6rem;
+      color: #fff;
+    }
+    .mini-player {
+      margin-top: 12px;
+      max-width: 680px;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1px solid var(--accent);
+      background: #000;
+    }
+    .mini-player-inner { position: relative; padding-bottom: 56.25%; height: 0; }
+    .mini-player-inner iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
     /* Circuit Cards & Pills */
     .circuit-grid {
@@ -336,7 +464,6 @@ export function renderAppHtml() {
       padding: 12px 14px;
       cursor: pointer;
       text-align: left;
-      transition: all 0.15s ease;
     }
     .circuit-card.active, .circuit-card:hover {
       border-color: var(--circuit-color, var(--accent));
@@ -355,7 +482,7 @@ export function renderAppHtml() {
     }
     .highlights-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
       gap: 12px;
       margin-top: 14px;
     }
@@ -366,7 +493,7 @@ export function renderAppHtml() {
       padding: 12px 14px;
     }
     .hl-cat { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); font-weight: 700; }
-    .hl-win { font-weight: 700; font-size: 0.96rem; margin: 4px 0; }
+    .hl-win { font-weight: 700; font-size: 0.95rem; margin: 4px 0; }
     .hl-status { font-size: 0.76rem; color: var(--accent); font-weight: 600; }
 
     .pill-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 16px; }
@@ -443,45 +570,58 @@ export function renderAppHtml() {
       padding: 16px 18px;
       margin-top: 12px;
     }
+
+    /* Illustrated News Cards */
     .news-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 14px;
     }
     .news-item {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 12px;
-      padding: 14px 16px;
+      overflow: hidden;
       display: flex;
       flex-direction: column;
       justify-content: space-between;
     }
+    .news-img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      background: var(--surface-2);
+      display: block;
+    }
+    .news-body { padding: 13px 15px; display: flex; flex-direction: column; flex: 1; justify-content: space-between; }
     .news-meta { font-size: 0.75rem; color: var(--muted); margin-top: 8px; }
-    .video-box {
-      position: relative;
-      padding-bottom: 56.25%;
-      height: 0;
-      border-radius: 12px;
-      overflow: hidden;
-      background: #000;
-      margin-top: 10px;
-    }
-    .video-box iframe {
-      position: absolute;
-      top: 0; left: 0; width: 100%; height: 100%; border: 0;
-    }
+
+    /* Episode Cards with Still Images */
     .ep-card {
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 13px 15px;
+      border-radius: 12px;
+      padding: 12px;
       margin-bottom: 10px;
       cursor: pointer;
+      display: grid;
+      grid-template-columns: 160px 1fr;
+      gap: 14px;
+      align-items: center;
+    }
+    @media (max-width: 600px) {
+      .ep-card { grid-template-columns: 1fr; }
     }
     .ep-card:hover { border-color: var(--accent); }
+    .ep-still {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      border-radius: 8px;
+      object-fit: cover;
+      background: var(--surface-2);
+      display: block;
+    }
     .muted { color: var(--muted); }
-    .status-msg { padding: 28px 0; color: var(--muted); }
     .err-box {
       background: var(--surface);
       border: 1px solid var(--err);
@@ -493,6 +633,13 @@ export function renderAppHtml() {
   </style>
 </head>
 <body>
+  <div id="centerLoader" class="center-loader">
+    <div class="loader-box">
+      <div class="reel-spinner"></div>
+      <div id="loaderText" class="loader-label">Rolling Film...</div>
+    </div>
+  </div>
+
   <header class="topbar">
     <div class="topbar-inner">
       <div class="brand" onclick="navigate('home')"><span class="brand-mark">CI</span>CineInfo</div>
@@ -510,12 +657,11 @@ export function renderAppHtml() {
     </div>
   </header>
 
-  <main class="container" id="appRoot">
-    <div class="status-msg">Loading CineInfo...</div>
-  </main>
+  <main class="container" id="appRoot"></main>
 
   <script>
     const IMG = "https://image.tmdb.org/t/p/w342";
+    const IMG_STILL = "https://image.tmdb.org/t/p/w300";
     const IMG_LG = "https://image.tmdb.org/t/p/w780";
     const IMG_BG = "https://image.tmdb.org/t/p/w1280";
 
@@ -536,6 +682,15 @@ export function renderAppHtml() {
       dossierTab: "bts",
       saved: JSON.parse(localStorage.getItem("cineinfo_saved") || "[]")
     };
+
+    function showLoader(msg) {
+      document.getElementById("loaderText").textContent = msg || "Loading...";
+      document.getElementById("centerLoader").classList.add("active");
+    }
+
+    function hideLoader() {
+      document.getElementById("centerLoader").classList.remove("active");
+    }
 
     function setTheme(theme) {
       document.documentElement.setAttribute("data-theme", theme);
@@ -580,6 +735,7 @@ export function renderAppHtml() {
     }
 
     function showErr(err) {
+      hideLoader();
       document.getElementById("appRoot").innerHTML = \`
         <div class="err-box"><strong>Error:</strong> \${esc(err?.message || String(err))}</div>
       \`;
@@ -621,11 +777,46 @@ export function renderAppHtml() {
         <div class="news-grid">
           \${items.map((n) => \`
             <div class="news-item">
-              <a href="\${esc(n.link)}" target="_blank" rel="noopener noreferrer"><strong>\${esc(n.title)}</strong></a>
-              <div class="news-meta">\${esc(n.source || "")}\${n.pubDate ? " · " + esc(n.pubDate) : ""}</div>
+              \${n.image ? \`<img class="news-img" loading="lazy" src="\${esc(n.image)}" alt="" onerror="this.style.display='none'" />\` : ""}
+              <div class="news-body">
+                <a href="\${esc(n.link)}" target="_blank" rel="noopener noreferrer"><strong>\${esc(n.title)}</strong></a>
+                <div class="news-meta">\${esc(n.source || "")}\${n.pubDate ? " · " + esc(n.pubDate) : ""}</div>
+              </div>
             </div>
           \`).join("")}
         </div>
+      \`;
+    }
+
+    function playMiniVideo(containerId, ytKey) {
+      const el = document.getElementById(containerId);
+      if (!el) return;
+      el.innerHTML = \`
+        <div class="mini-player">
+          <div class="mini-player-inner">
+            <iframe src="https://www.youtube-nocookie.com/embed/\${encodeURIComponent(ytKey)}?autoplay=1" allowfullscreen></iframe>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderVideoGrid(videos, playerTargetId) {
+      return \`
+        <div class="vid-rail">
+          \${videos.map((v) => \`
+            <div class="vid-card" onclick="playMiniVideo('\${playerTargetId}', '\${esc(v.key)}')">
+              <div class="vid-thumb-wrap">
+                <img class="vid-thumb" loading="lazy" src="https://i.ytimg.com/vi/\${encodeURIComponent(v.key)}/mqdefault.jpg" alt="\${esc(v.name)}" />
+                <div class="vid-play">▶</div>
+              </div>
+              <div class="card-body">
+                <div class="card-title">\${esc(v.name)}</div>
+                <div class="card-sub">\${esc(v.type || "Video")} · YouTube</div>
+              </div>
+            </div>
+          \`).join("")}
+        </div>
+        <div id="\${playerTargetId}"></div>
       \`;
     }
 
@@ -633,9 +824,10 @@ export function renderAppHtml() {
       const root = document.getElementById("appRoot");
       try {
         if (!state.homeData) {
-          root.innerHTML = \`<div class="status-msg">Curating spotlight, charts, schedules, and industry wire...</div>\`;
+          showLoader("Curating Box Office, Charts, Schedules & Press...");
           state.homeData = await api("/api/home");
         }
+        hideLoader();
         const d = state.homeData;
         const spot = d.spotlight;
         const spotBg = spot?.backdrop_path ? \`style="background-image:url('\${IMG_BG + spot.backdrop_path}')"\` : "";
@@ -653,8 +845,26 @@ export function renderAppHtml() {
           \` : ""}
 
           <div class="sec-head">
+            <h2>Top 10 Box Office Chart</h2>
+            <span class="sec-sub">Theatrical Gross & Revenue Leaderboard</span>
+          </div>
+          <div class="bo-grid">
+            \${(d.boxOfficeTop10 || []).map((m) => \`
+              <div class="bo-card" onclick="openTitle('movie', \${m.id})">
+                <div class="bo-rank">#\${m.rank}</div>
+                \${m.poster_path ? \`<img class="bo-poster" loading="lazy" src="\${IMG + m.poster_path}" alt="\${esc(m.title)}" />\` : \`<div class="bo-poster"></div>\`}
+                <div style="min-width:0">
+                  <div class="card-title" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">\${esc(m.title)}</div>
+                  <div class="bo-gross">\${esc(m.boxOfficeDisplay)}</div>
+                  <div class="card-sub">\${(m.release_date || "").slice(0, 4)} · TMDb \${m.vote_average ? m.vote_average.toFixed(1) : "N/A"}</div>
+                </div>
+              </div>
+            \`).join("")}
+          </div>
+
+          <div class="sec-head">
             <h2>Awards Season Hubs</h2>
-            <span class="sec-sub">Winners, Nominees & Live Circuit Wire</span>
+            <span class="sec-sub">2023–2026 Winners, Acting & Directing Nominees</span>
           </div>
           <div class="circuit-grid">
             \${CIRCUITS.map((c) => \`
@@ -667,27 +877,36 @@ export function renderAppHtml() {
 
           <div class="sec-head">
             <h2>Top 10 Trending Films</h2>
-            <span class="sec-sub">Daily Global Chart</span>
+            <span class="sec-sub">Global Daily Velocity</span>
           </div>
           <div class="rail">\${(d.top10Movies || []).map((m, i) => mediaCard(m, "movie", i + 1)).join("")}</div>
 
           <div class="sec-head">
             <h2>Top 10 Trending Series</h2>
-            <span class="sec-sub">Daily Global Chart</span>
+            <span class="sec-sub">Global Daily Velocity</span>
           </div>
           <div class="rail">\${(d.top10Tv || []).map((t, i) => mediaCard(t, "tv", i + 1)).join("")}</div>
 
           <div class="sec-head">
+            <h2>Critically Acclaimed Classics & Essentials</h2>
+            <span class="sec-sub">Highest Rated All-Time</span>
+          </div>
+          <div class="rail">\${(d.topRatedMovies || []).map((m, i) => mediaCard(m, "movie", i + 1)).join("")}</div>
+
+          <div class="sec-head">
             <h2>On Air Tonight — Episode Drop Schedule</h2>
-            <a href="javascript:void(0)" onclick="navigate('schedule')">Full Schedule →</a>
+            <a href="javascript:void(0)" onclick="navigate('schedule')">Full Broadcast Grid →</a>
           </div>
           <div class="news-grid">
             \${(d.todayEpisodes || []).slice(0, 6).map((ep) => \`
               <div class="news-item" style="cursor:pointer" onclick="navigate('schedule')">
-                <div>
-                  <div class="kicker" style="margin-bottom:6px">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
-                  <div><strong>\${esc(ep.showName)}</strong></div>
-                  <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"} — \${esc(ep.episodeName || "")}</div>
+                \${ep.image ? \`<img class="news-img" loading="lazy" src="\${esc(ep.image)}" alt="" />\` : ""}
+                <div class="news-body">
+                  <div>
+                    <div class="kicker" style="margin-bottom:6px">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
+                    <div><strong>\${esc(ep.showName)}</strong></div>
+                    <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"} — \${esc(ep.episodeName || "")}</div>
+                  </div>
                 </div>
               </div>
             \`).join("")}
@@ -695,7 +914,7 @@ export function renderAppHtml() {
 
           <div class="sec-head">
             <h2>Cinema & Television Wire</h2>
-            <span class="sec-sub">Latest Trade Headlines</span>
+            <span class="sec-sub">Illustrated Trade Coverage</span>
           </div>
           \${renderNewsList((d.news || []).slice(0, 12))}
         \`;
@@ -707,8 +926,11 @@ export function renderAppHtml() {
     async function renderSchedule() {
       const root = document.getElementById("appRoot");
       try {
-        root.innerHTML = \`<div class="status-msg">Loading episode broadcast schedule and theatrical calendar...</div>\`;
-        if (!state.homeData) state.homeData = await api("/api/home");
+        if (!state.homeData) {
+          showLoader("Loading Broadcast & Theatrical Release Calendar...");
+          state.homeData = await api("/api/home");
+        }
+        hideLoader();
         const d = state.homeData;
 
         root.innerHTML = \`
@@ -719,13 +941,16 @@ export function renderAppHtml() {
           <div class="news-grid">
             \${(d.todayEpisodes || []).map((ep) => \`
               <div class="news-item">
-                <div>
-                  <div class="kicker" style="margin-bottom:6px">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
-                  <div><strong>\${esc(ep.showName)}</strong></div>
-                  <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"}: \${esc(ep.episodeName || "")}</div>
-                  \${ep.summary ? \`<p class="card-sub" style="margin-top:8px">\${esc(ep.summary.slice(0, 160))}</p>\` : ""}
+                \${ep.image ? \`<img class="news-img" loading="lazy" src="\${esc(ep.image)}" alt="" />\` : ""}
+                <div class="news-body">
+                  <div>
+                    <div class="kicker" style="margin-bottom:6px">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
+                    <div><strong>\${esc(ep.showName)}</strong></div>
+                    <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"}: \${esc(ep.episodeName || "")}</div>
+                    \${ep.summary ? \`<p class="card-sub" style="margin-top:8px">\${esc(ep.summary.slice(0, 180))}</p>\` : ""}
+                  </div>
+                  <div class="news-meta">Airdate: \${esc(ep.airdate)}</div>
                 </div>
-                <div class="news-meta">Airdate: \${esc(ep.airdate)}</div>
               </div>
             \`).join("")}
           </div>
@@ -752,8 +977,9 @@ export function renderAppHtml() {
       state.awardYear = year;
       const root = document.getElementById("appRoot");
       try {
-        root.innerHTML = \`<div class="status-msg">Loading \${esc(circuit.toUpperCase())} \${esc(year)} winners, nominees, and press coverage...</div>\`;
+        showLoader(\`Loading \${circuit.toUpperCase()} \${year} Winners & Nominees...\`);
         const data = await api(\`/api/awards/\${encodeURIComponent(circuit)}?year=\${encodeURIComponent(year)}\`);
+        hideLoader();
 
         root.innerHTML = \`
           <div class="circuit-grid">
@@ -771,7 +997,7 @@ export function renderAppHtml() {
             <p class="muted" style="margin:0 0 14px">\${esc(data.tagline || "")}</p>
 
             <div class="pill-row">
-              \${(data.availableYears || ["2026", "2025"]).map((y) => \`
+              \${(data.availableYears || ["2026", "2025", "2024", "2023"]).map((y) => \`
                 <button class="pill \${y === data.year ? "active" : ""}" onclick="renderAwards('\${circuit}', '\${y}')">\${y} Ceremony</button>
               \`).join("")}
             </div>
@@ -817,10 +1043,11 @@ export function renderAppHtml() {
     async function openTitle(mediaType, id) {
       const root = document.getElementById("appRoot");
       try {
-        root.innerHTML = \`<div class="status-msg">Assembling multi-platform ratings, trailer, behind-the-scenes, scandals, and articles...</div>\`;
+        showLoader("Assembling Ratings, Trailers, Scandals & Archives...");
         const data = await api(\`/api/title/\${mediaType}/\${id}\`);
+        hideLoader();
         if (!data.details) {
-          root.innerHTML = \`<div class="status-msg">Could not load title details.</div>\`;
+          root.innerHTML = \`<div class="err-box">Could not load title details.</div>\`;
           return;
         }
 
@@ -828,7 +1055,6 @@ export function renderAppHtml() {
         const title = d.title || d.name;
         const poster = d.poster_path ? IMG_LG + d.poster_path : "";
         const backdrop = d.backdrop_path ? \`style="background-image:url('\${IMG_BG + d.backdrop_path}')"\` : "";
-        const trailer = (data.videos || []).find((v) => v.type === "Trailer") || (data.videos || [])[0];
         const cast = (d.credits?.cast || []).slice(0, 14);
         const seasons = mediaType === "tv" ? (d.seasons || []) : [];
 
@@ -871,20 +1097,26 @@ export function renderAppHtml() {
             \`).join("")}
           </div>
 
-          \${trailer ? \`
+          \${(data.trailers || []).length ? \`
             <div class="sec-head">
-              <h2>Screening Room — \${esc(trailer.name)}</h2>
-              <span class="sec-sub">Official Trailer</span>
+              <h2>Official Trailers & Teasers</h2>
+              <span class="sec-sub">Click any thumbnail to watch</span>
             </div>
-            <div class="video-box">
-              <iframe src="https://www.youtube-nocookie.com/embed/\${encodeURIComponent(trailer.key)}" allowfullscreen loading="lazy"></iframe>
+            \${renderVideoGrid(data.trailers, "trailerPlayer")}
+          \` : ""}
+
+          \${(data.relatedVideos || []).length ? \`
+            <div class="sec-head">
+              <h2>Behind the Scenes, Clips & Featurettes</h2>
+              <span class="sec-sub">Related Videos</span>
             </div>
+            \${renderVideoGrid(data.relatedVideos, "relatedPlayer")}
           \` : ""}
 
           \${seasons.length ? \`
             <div class="sec-head">
               <h2>Seasons & Episode Dossiers</h2>
-              <span class="sec-sub">Click any episode for trivia, guest stars & coverage</span>
+              <span class="sec-sub">Click any episode for full plot, ratings, guest stars & trivia</span>
             </div>
             <div class="pill-row">
               \${seasons.map((s) => \`<button class="pill" onclick="openSeason(\${id}, \${s.season_number})">\${esc(s.name)} (\${s.episode_count} eps)</button>\`).join("")}
@@ -940,7 +1172,7 @@ export function renderAppHtml() {
 
           <div class="sec-head">
             <h2>Articles & Press Coverage</h2>
-            <span class="sec-sub">Related Dispatches</span>
+            <span class="sec-sub">Illustrated Dispatches</span>
           </div>
           \${renderNewsList(data.news || [])}
         \`;
@@ -958,13 +1190,16 @@ export function renderAppHtml() {
       const target = document.getElementById("seasonEpisodes");
       if (!target) return;
       try {
-        target.innerHTML = \`<div class="status-msg">Loading Season \${seasonNumber} episodes...</div>\`;
+        target.innerHTML = \`<p class="muted">Loading Season \${seasonNumber} episodes...</p>\`;
         const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}\`);
         const eps = data.season?.episodes || [];
         target.innerHTML = eps.map((ep) => \`
           <div class="ep-card" onclick="openEpisode(\${tvId}, \${seasonNumber}, \${ep.episode_number})">
-            <div><strong>E\${ep.episode_number}: \${esc(ep.name)}</strong> <span class="muted">(\${esc(ep.air_date || "TBA")})</span></div>
-            <div class="card-sub">\${esc(ep.overview || "")}</div>
+            \${ep.still_path ? \`<img class="ep-still" loading="lazy" src="\${IMG_STILL + ep.still_path}" alt="" />\` : \`<div class="ep-still"></div>\`}
+            <div>
+              <div><strong>E\${ep.episode_number}: \${esc(ep.name)}</strong> <span class="muted">(\${esc(ep.air_date || "TBA")}) · TMDb \${ep.vote_average ? ep.vote_average.toFixed(1) : "N/A"}</span></div>
+              <div class="card-sub">\${esc(ep.overview || "Click to open full episode plot, IMDb rating, guest cast & trivia.")}</div>
+            </div>
           </div>
         \`).join("");
       } catch (err) {
@@ -975,26 +1210,70 @@ export function renderAppHtml() {
     async function openEpisode(tvId, seasonNumber, episodeNumber) {
       const root = document.getElementById("appRoot");
       try {
-        root.innerHTML = \`<div class="status-msg">Loading episode dossier, trivia, and news...</div>\`;
+        showLoader(\`Loading S\${seasonNumber}E\${episodeNumber} Plot, Ratings & Trivia...\`);
         const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}/episode/\${episodeNumber}\`);
-        const ep = data.episode;
-        const show = data.show;
+        hideLoader();
+        const ep = data.episode || {};
+        const show = data.show || {};
+        const om = data.omdbEp || {};
+        const fullPlot = (om.Plot && om.Plot !== "N/A" ? om.Plot : "") || ep.overview || "No synopsis available yet.";
+        const guestStars = (ep.guest_stars || []).slice(0, 10);
+
         root.innerHTML = \`
-          <button class="pill" onclick="openTitle('tv', \${tvId})">← Back to \${esc(show?.name || "Show")}</button>
+          <button class="pill" onclick="openTitle('tv', \${tvId})">← Back to \${esc(show.name || "Show")}</button>
           <div class="sec-head">
-            <h2>\${esc(show?.name || "")} — S\${seasonNumber}E\${episodeNumber}: \${esc(ep?.name || "")}</h2>
-            <span class="sec-sub">Air Date: \${esc(ep?.air_date || "TBA")}</span>
+            <h2>\${esc(show.name || "")} — S\${seasonNumber}E\${episodeNumber}: \${esc(ep.name || "")}</h2>
+            <span class="sec-sub">Air Date: \${esc(ep.air_date || om.Released || "TBA")}\${ep.runtime ? " · " + ep.runtime + " min" : ""}</span>
           </div>
+
+          \${ep.still_path ? \`<img style="width:100%;max-width:680px;border-radius:14px;margin-bottom:14px;border:1px solid var(--border)" src="\${IMG_LG + ep.still_path}" alt="" />\` : ""}
+
+          <div class="ratings-grid">
+            <div class="rating-box" style="--rate-color:#01b4e4">
+              <div class="rating-tag">TMDB EPISODE</div>
+              <div class="rating-src">TMDb Score</div>
+              <div class="rating-val">\${ep.vote_average ? ep.vote_average.toFixed(1) + " / 10" : "N/A"}</div>
+              <div class="card-sub">\${ep.vote_count ? ep.vote_count + " votes" : ""}</div>
+            </div>
+            \${om.imdbRating && om.imdbRating !== "N/A" ? \`
+              <div class="rating-box" style="--rate-color:#f5c518">
+                <div class="rating-tag">IMDb EPISODE</div>
+                <div class="rating-src">IMDb Rating</div>
+                <div class="rating-val">\${esc(om.imdbRating)} / 10</div>
+                <div class="card-sub">\${om.imdbVotes && om.imdbVotes !== "N/A" ? esc(om.imdbVotes) + " votes" : ""}</div>
+              </div>
+            \` : ""}
+          </div>
+
           <div class="dossier-section">
-            <p class="muted">Episode Rating: \${ep?.vote_average ? ep.vote_average.toFixed(1) + " / 10" : "N/A"}</p>
-            <p>\${esc(ep?.overview || "")}</p>
+            <strong>Episode Plot & Synopsis</strong>
+            <p>\${esc(fullPlot)}</p>
+            \${om.Director && om.Director !== "N/A" ? \`<p class="card-sub"><strong>Director:</strong> \${esc(om.Director)}</p>\` : ""}
+            \${om.Writer && om.Writer !== "N/A" ? \`<p class="card-sub"><strong>Writer:</strong> \${esc(om.Writer)}</p>\` : ""}
           </div>
+
+          \${guestStars.length ? \`
+            <div class="sec-head"><h2>Episode Guest Stars</h2></div>
+            <div class="rail">
+              \${guestStars.map((g) => \`
+                <div class="card" onclick="openPerson(\${g.id})">
+                  \${g.profile_path ? \`<img class="poster" loading="lazy" src="\${IMG + g.profile_path}" alt="\${esc(g.name)}" />\` : \`<div class="poster"></div>\`}
+                  <div class="card-body">
+                    <div class="card-title">\${esc(g.name)}</div>
+                    <div class="card-sub">\${esc(g.character || "Guest Role")}</div>
+                  </div>
+                </div>
+              \`).join("")}
+            </div>
+          \` : ""}
+
           \${data.wiki?.production || data.wiki?.controversies || data.wiki?.summary ? \`
             <div class="dossier-section">
               <strong>Behind the Scenes, Trivia & Notes</strong>
               <p>\${esc(data.wiki.production || data.wiki.controversies || data.wiki.summary)}</p>
             </div>
           \` : ""}
+
           <div class="sec-head"><h2>Episode Coverage & News</h2></div>
           \${renderNewsList(data.news || [])}
         \`;
@@ -1006,8 +1285,9 @@ export function renderAppHtml() {
     async function openPerson(personId) {
       const root = document.getElementById("appRoot");
       try {
-        root.innerHTML = \`<div class="status-msg">Loading talent dossier and filmography...</div>\`;
+        showLoader("Loading Talent Dossier & Filmography...");
         const data = await api(\`/api/person/\${personId}\`);
+        hideLoader();
         const p = data.person;
         const credits = (p?.combined_credits?.cast || p?.combined_credits?.crew || []).slice(0, 24);
         root.innerHTML = \`
@@ -1075,17 +1355,32 @@ export function renderAppHtml() {
           };
           addGroup("Movies", res.movies, (m) => \`
             <div class="search-item" onclick="closeSearch(); openTitle('movie', \${m.id})">
-              <span>\${esc(m.title)}</span><span class="muted">\${(m.release_date || "").slice(0, 4)}</span>
+              \${m.poster_path ? \`<img class="search-thumb" src="\${IMG + m.poster_path}" alt="" />\` : \`<div class="search-thumb"></div>\`}
+              <div class="search-meta">
+                <div class="search-title">\${esc(m.title)}</div>
+                <div class="search-sub">\${(m.release_date || "TBA").slice(0, 4)} · TMDb \${m.vote_average ? m.vote_average.toFixed(1) : "N/A"}</div>
+              </div>
+              <span class="type-pill">MOVIE</span>
             </div>
           \`);
-          addGroup("TV Shows", res.tv, (t) => \`
+          addGroup("TV Series", res.tv, (t) => \`
             <div class="search-item" onclick="closeSearch(); openTitle('tv', \${t.id})">
-              <span>\${esc(t.name)}</span><span class="muted">\${(t.first_air_date || "").slice(0, 4)}</span>
+              \${t.poster_path ? \`<img class="search-thumb" src="\${IMG + t.poster_path}" alt="" />\` : \`<div class="search-thumb"></div>\`}
+              <div class="search-meta">
+                <div class="search-title">\${esc(t.name)}</div>
+                <div class="search-sub">\${(t.first_air_date || "TBA").slice(0, 4)} · TMDb \${t.vote_average ? t.vote_average.toFixed(1) : "N/A"}</div>
+              </div>
+              <span class="type-pill">TV</span>
             </div>
           \`);
           addGroup("Cast & Directors", res.people, (p) => \`
             <div class="search-item" onclick="closeSearch(); openPerson(\${p.id})">
-              <span>\${esc(p.name)}</span><span class="muted">\${esc(p.known_for_department || "")}</span>
+              \${p.profile_path ? \`<img class="search-thumb" src="\${IMG + p.profile_path}" alt="" />\` : \`<div class="search-thumb"></div>\`}
+              <div class="search-meta">
+                <div class="search-title">\${esc(p.name)}</div>
+                <div class="search-sub">\${esc(p.known_for_department || "Talent")}</div>
+              </div>
+              <span class="type-pill">PERSON</span>
             </div>
           \`);
           searchDropdown.innerHTML = html || \`<div class="search-item"><span class="muted">No matches</span></div>\`;
