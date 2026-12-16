@@ -3,5 +3,9 @@ main = "src/index.js"
 compatibility_date = "2026-12-16"
 compatibility_flags = ["nodejs_compat"]
 
+[[kv_namespaces]]
+binding = "CINEINFO_CACHE"
+id = "9c00a5fdff864789bd31b70c219ff342"
+
 [observability]
 enabled = true
