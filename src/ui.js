@@ -15,8 +15,7 @@ export function renderAppHtml() {
       --border: #2a303d;
       --accent: #5b8def;
       --accent-soft: rgba(91, 141, 239, 0.14);
-      --ok: #38b279;
-      --warn: #e0a43b;
+      --err: #e05252;
     }
     [data-theme="light"] {
       --bg: #f5f6f8;
@@ -27,8 +26,7 @@ export function renderAppHtml() {
       --border: #d9dee7;
       --accent: #2c5cc5;
       --accent-soft: rgba(44, 92, 197, 0.1);
-      --ok: #1f8555;
-      --warn: #b07414;
+      --err: #c93434;
     }
     * { box-sizing: border-box; }
     body {
@@ -41,10 +39,7 @@ export function renderAppHtml() {
     }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    button, input, select {
-      font: inherit;
-      color: inherit;
-    }
+    button, input, select { font: inherit; color: inherit; }
     .topbar {
       position: sticky;
       top: 0;
@@ -77,10 +72,7 @@ export function renderAppHtml() {
       background: var(--accent);
       display: inline-block;
     }
-    .search-wrap {
-      flex: 1 1 260px;
-      position: relative;
-    }
+    .search-wrap { flex: 1 1 260px; position: relative; }
     .search-input {
       width: 100%;
       padding: 8px 12px;
@@ -121,12 +113,7 @@ export function renderAppHtml() {
       gap: 8px;
     }
     .search-item:hover { background: var(--accent-soft); }
-    .nav-row {
-      display: flex;
-      gap: 6px;
-      overflow-x: auto;
-      scrollbar-width: none;
-    }
+    .nav-row { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
     .nav-btn {
       background: transparent;
       border: 1px solid transparent;
@@ -150,16 +137,8 @@ export function renderAppHtml() {
       cursor: pointer;
       font-size: 0.85rem;
     }
-    .container {
-      max-width: 1320px;
-      margin: 0 auto;
-      padding: 20px 16px 56px;
-    }
-    h2 {
-      font-size: 1.15rem;
-      margin: 24px 0 12px;
-      letter-spacing: -0.01em;
-    }
+    .container { max-width: 1320px; margin: 0 auto; padding: 20px 16px 56px; }
+    h2 { font-size: 1.15rem; margin: 24px 0 12px; letter-spacing: -0.01em; }
     h2:first-child { margin-top: 0; }
     .rail {
       display: grid;
@@ -272,6 +251,14 @@ export function renderAppHtml() {
     .ep-card:hover { border-color: var(--accent); }
     .muted { color: var(--muted); }
     .status-msg { padding: 24px 0; color: var(--muted); }
+    .err-box {
+      background: var(--surface);
+      border: 1px solid var(--err);
+      color: var(--err);
+      padding: 14px 16px;
+      border-radius: 10px;
+      margin: 16px 0;
+    }
   </style>
 </head>
 <body>
@@ -341,7 +328,19 @@ export function renderAppHtml() {
 
     async function api(path) {
       const r = await fetch(path);
-      return r.json();
+      const data = await r.json();
+      if (!r.ok || data?.error) {
+        throw new Error(data?.error || "HTTP " + r.status);
+      }
+      return data;
+    }
+
+    function showErr(err) {
+      document.getElementById("appRoot").innerHTML = \`
+        <div class="err-box">
+          <strong>API Error:</strong> \${esc(err?.message || String(err))}
+        </div>
+      \`;
     }
 
     function navigate(tab) {
@@ -382,254 +381,282 @@ export function renderAppHtml() {
 
     async function renderHome() {
       const root = document.getElementById("appRoot");
-      if (!state.homeData) {
-        root.innerHTML = \`<div class="status-msg">Fetching charts, schedules, and cinema/TV news...</div>\`;
-        state.homeData = await api("/api/home");
-      }
-      const d = state.homeData;
-      const circuits = [
-        ["oscars", "Oscars"],
-        ["baftas", "BAFTAs"],
-        ["golden-globes", "Golden Globes"],
-        ["emmys", "Emmys"],
-        ["grammys", "Grammys"],
-        ["cannes", "Cannes"]
-      ];
+      try {
+        if (!state.homeData) {
+          root.innerHTML = \`<div class="status-msg">Fetching charts, schedules, and cinema/TV news...</div>\`;
+          state.homeData = await api("/api/home");
+        }
+        const d = state.homeData;
+        const circuits = [
+          ["oscars", "Oscars"],
+          ["baftas", "BAFTAs"],
+          ["golden-globes", "Golden Globes"],
+          ["emmys", "Emmys"],
+          ["grammys", "Grammys"],
+          ["cannes", "Cannes"]
+        ];
 
-      root.innerHTML = \`
-        <h2>Awards Hubs</h2>
-        <div class="pill-row">
-          \${circuits.map(([id, label]) => \`<button class="pill" onclick="state.awardCircuit='\${id}'; navigate('awards')">\${label}</button>\`).join("")}
-        </div>
+        root.innerHTML = \`
+          <h2>Awards Hubs</h2>
+          <div class="pill-row">
+            \${circuits.map(([id, label]) => \`<button class="pill" onclick="state.awardCircuit='\${id}'; navigate('awards')">\${label}</button>\`).join("")}
+          </div>
 
-        <h2>Top 10 Trending Movies</h2>
-        <div class="rail">\${d.top10Movies.map((m) => mediaCard(m, "movie")).join("")}</div>
+          <h2>Top 10 Trending Movies</h2>
+          <div class="rail">\${(d.top10Movies || []).map((m) => mediaCard(m, "movie")).join("")}</div>
 
-        <h2>Top 10 Trending TV Shows</h2>
-        <div class="rail">\${d.top10Tv.map((t) => mediaCard(t, "tv")).join("")}</div>
+          <h2>Top 10 Trending TV Shows</h2>
+          <div class="rail">\${(d.top10Tv || []).map((t) => mediaCard(t, "tv")).join("")}</div>
 
-        <h2>Airing Today & Upcoming Episodes</h2>
-        <div class="grid">
-          \${d.todayEpisodes.slice(0, 8).map((ep) => \`
-            <div class="card" onclick="navigate('schedule')">
-              <div class="card-body">
-                <div class="card-title">\${esc(ep.showName)}</div>
-                <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"} · \${esc(ep.episodeName || "")}</div>
-                <div class="card-sub">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
+          <h2>Airing Today & Upcoming Episodes</h2>
+          <div class="grid">
+            \${(d.todayEpisodes || []).slice(0, 8).map((ep) => \`
+              <div class="card" onclick="navigate('schedule')">
+                <div class="card-body">
+                  <div class="card-title">\${esc(ep.showName)}</div>
+                  <div class="card-sub">S\${ep.season || "?"}E\${ep.number || "?"} · \${esc(ep.episodeName || "")}</div>
+                  <div class="card-sub">\${esc(ep.network)} · \${esc(ep.airtime)}</div>
+                </div>
               </div>
-            </div>
-          \`).join("")}
-        </div>
+            \`).join("")}
+          </div>
 
-        <h2>Latest Cinema & TV News</h2>
-        \${renderNewsList(d.news.slice(0, 12))}
-      \`;
+          <h2>Latest Cinema & TV News</h2>
+          \${renderNewsList((d.news || []).slice(0, 12))}
+        \`;
+      } catch (err) {
+        showErr(err);
+      }
     }
 
     async function renderSchedule() {
       const root = document.getElementById("appRoot");
-      root.innerHTML = \`<div class="status-msg">Loading episode and theatrical release schedule...</div>\`;
-      if (!state.homeData) state.homeData = await api("/api/home");
-      const d = state.homeData;
+      try {
+        root.innerHTML = \`<div class="status-msg">Loading episode and theatrical release schedule...</div>\`;
+        if (!state.homeData) state.homeData = await api("/api/home");
+        const d = state.homeData;
 
-      root.innerHTML = \`
-        <h2>Today's TV Episode Schedule</h2>
-        \${(d.todayEpisodes || []).map((ep) => \`
-          <div class="news-item">
-            <strong>\${esc(ep.showName)}</strong> — S\${ep.season || "?"}E\${ep.number || "?"}: \${esc(ep.episodeName || "")}
-            <div class="news-meta">\${esc(ep.network)} · Airdate: \${esc(ep.airdate)} · Time: \${esc(ep.airtime)}</div>
-            \${ep.summary ? \`<div class="card-sub">\${esc(ep.summary)}</div>\` : ""}
-          </div>
-        \`).join("")}
+        root.innerHTML = \`
+          <h2>Today's TV Episode Schedule</h2>
+          \${(d.todayEpisodes || []).map((ep) => \`
+            <div class="news-item">
+              <strong>\${esc(ep.showName)}</strong> — S\${ep.season || "?"}E\${ep.number || "?"}: \${esc(ep.episodeName || "")}
+              <div class="news-meta">\${esc(ep.network)} · Airdate: \${esc(ep.airdate)} · Time: \${esc(ep.airtime)}</div>
+              \${ep.summary ? \`<div class="card-sub">\${esc(ep.summary)}</div>\` : ""}
+            </div>
+          \`).join("")}
 
-        <h2>Upcoming Theatrical Releases</h2>
-        <div class="grid">\${(d.upcomingMovies || []).map((m) => mediaCard(m, "movie")).join("")}</div>
+          <h2>Upcoming Theatrical Releases</h2>
+          <div class="grid">\${(d.upcomingMovies || []).map((m) => mediaCard(m, "movie")).join("")}</div>
 
-        <h2>Currently On-The-Air Series</h2>
-        <div class="grid">\${(d.onTheAirTv || []).map((t) => mediaCard(t, "tv")).join("")}</div>
-      \`;
+          <h2>Currently On-The-Air Series</h2>
+          <div class="grid">\${(d.onTheAirTv || []).map((t) => mediaCard(t, "tv")).join("")}</div>
+        \`;
+      } catch (err) {
+        showErr(err);
+      }
     }
 
     async function renderAwards(circuit) {
       state.awardCircuit = circuit;
       const root = document.getElementById("appRoot");
-      root.innerHTML = \`<div class="status-msg">Loading award hub news and featured titles...</div>\`;
-      const data = await api("/api/awards/" + encodeURIComponent(circuit));
-      const circuits = [
-        ["oscars", "Oscars"],
-        ["baftas", "BAFTAs"],
-        ["golden-globes", "Golden Globes"],
-        ["emmys", "Emmys"],
-        ["grammys", "Grammys"],
-        ["cannes", "Cannes"]
-      ];
+      try {
+        root.innerHTML = \`<div class="status-msg">Loading award hub news and featured titles...</div>\`;
+        const data = await api("/api/awards/" + encodeURIComponent(circuit));
+        const circuits = [
+          ["oscars", "Oscars"],
+          ["baftas", "BAFTAs"],
+          ["golden-globes", "Golden Globes"],
+          ["emmys", "Emmys"],
+          ["grammys", "Grammys"],
+          ["cannes", "Cannes"]
+        ];
 
-      root.innerHTML = \`
-        <h2>Awards Hubs</h2>
-        <div class="pill-row">
-          \${circuits.map(([id, label]) => \`<button class="pill \${id === circuit ? "active" : ""}" onclick="renderAwards('\${id}')">\${label}</button>\`).join("")}
-        </div>
-        <h2>\${esc(data.title || "Awards")} — Featured Films</h2>
-        <div class="rail">\${(data.featuredMovies || []).map((m) => mediaCard(m, "movie")).join("")}</div>
-        <h2>\${esc(data.title || "Awards")} — Featured Series</h2>
-        <div class="rail">\${(data.featuredTv || []).map((t) => mediaCard(t, "tv")).join("")}</div>
-        <h2>\${esc(data.title || "Awards")} — Latest News</h2>
-        \${renderNewsList(data.news || [])}
-      \`;
+        root.innerHTML = \`
+          <h2>Awards Hubs</h2>
+          <div class="pill-row">
+            \${circuits.map(([id, label]) => \`<button class="pill \${id === circuit ? "active" : ""}" onclick="renderAwards('\${id}')">\${label}</button>\`).join("")}
+          </div>
+          <h2>\${esc(data.title || "Awards")} — Featured Films</h2>
+          <div class="rail">\${(data.featuredMovies || []).map((m) => mediaCard(m, "movie")).join("")}</div>
+          <h2>\${esc(data.title || "Awards")} — Featured Series</h2>
+          <div class="rail">\${(data.featuredTv || []).map((t) => mediaCard(t, "tv")).join("")}</div>
+          <h2>\${esc(data.title || "Awards")} — Latest News</h2>
+          \${renderNewsList(data.news || [])}
+        \`;
+      } catch (err) {
+        showErr(err);
+      }
     }
 
     async function openTitle(mediaType, id) {
       const root = document.getElementById("appRoot");
-      root.innerHTML = \`<div class="status-msg">Loading ratings, trailer, behind-the-scenes, controversies, and articles...</div>\`;
-      const data = await api(\`/api/title/\${mediaType}/\${id}\`);
-      if (data.error || !data.details) {
-        root.innerHTML = \`<div class="status-msg">Could not load title details.</div>\`;
-        return;
-      }
+      try {
+        root.innerHTML = \`<div class="status-msg">Loading ratings, trailer, behind-the-scenes, controversies, and articles...</div>\`;
+        const data = await api(\`/api/title/\${mediaType}/\${id}\`);
+        if (!data.details) {
+          root.innerHTML = \`<div class="status-msg">Could not load title details.</div>\`;
+          return;
+        }
 
-      const d = data.details;
-      const title = d.title || d.name;
-      const poster = d.poster_path ? IMG_LG + d.poster_path : "";
-      const trailer = (data.videos || []).find((v) => v.type === "Trailer") || (data.videos || [])[0];
-      const cast = (d.credits?.cast || []).slice(0, 12);
-      const seasons = mediaType === "tv" ? (d.seasons || []) : [];
+        const d = data.details;
+        const title = d.title || d.name;
+        const poster = d.poster_path ? IMG_LG + d.poster_path : "";
+        const trailer = (data.videos || []).find((v) => v.type === "Trailer") || (data.videos || [])[0];
+        const cast = (d.credits?.cast || []).slice(0, 12);
+        const seasons = mediaType === "tv" ? (d.seasons || []) : [];
 
-      saveItem({
-        key: mediaType + ":" + id,
-        mediaType,
-        id,
-        title,
-        poster_path: d.poster_path,
-        vote_average: d.vote_average
-      });
+        saveItem({
+          key: mediaType + ":" + id,
+          mediaType,
+          id,
+          title,
+          poster_path: d.poster_path,
+          vote_average: d.vote_average
+        });
 
-      root.innerHTML = \`
-        <div class="hero-detail">
-          <div>\${poster ? \`<img class="poster" src="\${poster}" alt="\${esc(title)}" />\` : ""}</div>
-          <div>
-            <h2 style="margin-top:0">\${esc(title)}</h2>
-            <p class="muted">\${esc((d.release_date || d.first_air_date || ""))} · \${esc((d.genres || []).map((g) => g.name).join(", "))}</p>
-            <p>\${esc(d.overview || "")}</p>
-            \${data.ratings?.awardsSummary ? \`<p><strong>Awards:</strong> \${esc(data.ratings.awardsSummary)}</p>\` : ""}
-            \${data.ratings?.boxOffice ? \`<p><strong>Box Office:</strong> \${esc(data.ratings.boxOffice)}</p>\` : ""}
-          </div>
-        </div>
-
-        <h2>Ratings Across Platforms</h2>
-        <div class="ratings-grid">
-          \${(data.ratings?.sources || []).map((s) => \`
-            <div class="rating-box">
-              <div class="rating-src">\${esc(s.source)}</div>
-              <div class="rating-val">\${esc(s.score)}</div>
-              \${s.extra ? \`<div class="card-sub">\${esc(s.extra)}</div>\` : ""}
-            </div>
-          \`).join("")}
-        </div>
-
-        \${trailer ? \`
-          <h2>Trailer & Clips</h2>
-          <div class="dossier-section">
-            <div><strong>\${esc(trailer.name)}</strong></div>
-            <div class="video-box">
-              <iframe src="https://www.youtube-nocookie.com/embed/\${encodeURIComponent(trailer.key)}" allowfullscreen loading="lazy"></iframe>
+        root.innerHTML = \`
+          <div class="hero-detail">
+            <div>\${poster ? \`<img class="poster" src="\${poster}" alt="\${esc(title)}" />\` : ""}</div>
+            <div>
+              <h2 style="margin-top:0">\${esc(title)}</h2>
+              <p class="muted">\${esc((d.release_date || d.first_air_date || ""))} · \${esc((d.genres || []).map((g) => g.name).join(", "))}</p>
+              <p>\${esc(d.overview || "")}</p>
+              \${data.ratings?.awardsSummary ? \`<p><strong>Awards:</strong> \${esc(data.ratings.awardsSummary)}</p>\` : ""}
+              \${data.ratings?.boxOffice ? \`<p><strong>Box Office:</strong> \${esc(data.ratings.boxOffice)}</p>\` : ""}
             </div>
           </div>
-        \` : ""}
 
-        \${seasons.length ? \`
-          <h2>Seasons & Episodes</h2>
-          <div class="pill-row">
-            \${seasons.map((s) => \`<button class="pill" onclick="openSeason(\${id}, \${s.season_number})">\${esc(s.name)} (\${s.episode_count} eps)</button>\`).join("")}
+          <h2>Ratings Across Platforms</h2>
+          <div class="ratings-grid">
+            \${(data.ratings?.sources || []).map((s) => \`
+              <div class="rating-box">
+                <div class="rating-src">\${esc(s.source)}</div>
+                <div class="rating-val">\${esc(s.score)}</div>
+                \${s.extra ? \`<div class="card-sub">\${esc(s.extra)}</div>\` : ""}
+              </div>
+            \`).join("")}
           </div>
-          <div id="seasonEpisodes"></div>
-        \` : ""}
 
-        <h2>Cast</h2>
-        <div class="rail">
-          \${cast.map((c) => \`
-            <div class="card" onclick="openPerson(\${c.id})">
-              \${c.profile_path ? \`<img class="poster" loading="lazy" src="\${IMG + c.profile_path}" alt="\${esc(c.name)}" />\` : \`<div class="poster"></div>\`}
-              <div class="card-body">
-                <div class="card-title">\${esc(c.name)}</div>
-                <div class="card-sub">\${esc(c.character || "")}</div>
+          \${trailer ? \`
+            <h2>Trailer & Clips</h2>
+            <div class="dossier-section">
+              <div><strong>\${esc(trailer.name)}</strong></div>
+              <div class="video-box">
+                <iframe src="https://www.youtube-nocookie.com/embed/\${encodeURIComponent(trailer.key)}" allowfullscreen loading="lazy"></iframe>
               </div>
             </div>
-          \`).join("")}
-        </div>
+          \` : ""}
 
-        <h2>Making-Of, Trivia, Scandals & Reception</h2>
-        \${data.wiki?.production ? \`<div class="dossier-section"><strong>Production & Behind the Scenes</strong><p>\${esc(data.wiki.production)}</p></div>\` : ""}
-        \${data.wiki?.controversies ? \`<div class="dossier-section"><strong>Controversies & Scandals</strong><p>\${esc(data.wiki.controversies)}</p></div>\` : ""}
-        \${data.wiki?.reception ? \`<div class="dossier-section"><strong>Reception & Box Office Notes</strong><p>\${esc(data.wiki.reception)}</p></div>\` : ""}
-        \${!data.wiki?.production && !data.wiki?.controversies && data.wiki?.summary ? \`<div class="dossier-section"><strong>Background & Trivia</strong><p>\${esc(data.wiki.summary)}</p></div>\` : ""}
+          \${seasons.length ? \`
+            <h2>Seasons & Episodes</h2>
+            <div class="pill-row">
+              \${seasons.map((s) => \`<button class="pill" onclick="openSeason(\${id}, \${s.season_number})">\${esc(s.name)} (\${s.episode_count} eps)</button>\`).join("")}
+            </div>
+            <div id="seasonEpisodes"></div>
+          \` : ""}
 
-        \${data.collection?.parts?.length ? \`
-          <h2>Collection / Franchise: \${esc(data.collection.name)}</h2>
-          <div class="rail">\${data.collection.parts.map((p) => mediaCard(p, "movie")).join("")}</div>
-        \` : ""}
+          <h2>Cast</h2>
+          <div class="rail">
+            \${cast.map((c) => \`
+              <div class="card" onclick="openPerson(\${c.id})">
+                \${c.profile_path ? \`<img class="poster" loading="lazy" src="\${IMG + c.profile_path}" alt="\${esc(c.name)}" />\` : \`<div class="poster"></div>\`}
+                <div class="card-body">
+                  <div class="card-title">\${esc(c.name)}</div>
+                  <div class="card-sub">\${esc(c.character || "")}</div>
+                </div>
+              </div>
+            \`).join("")}
+          </div>
 
-        <h2>Articles & Coverage About \${esc(title)}</h2>
-        \${renderNewsList(data.news || [])}
-      \`;
+          <h2>Making-Of, Trivia, Scandals & Reception</h2>
+          \${data.wiki?.production ? \`<div class="dossier-section"><strong>Production & Behind the Scenes</strong><p>\${esc(data.wiki.production)}</p></div>\` : ""}
+          \${data.wiki?.controversies ? \`<div class="dossier-section"><strong>Controversies & Scandals</strong><p>\${esc(data.wiki.controversies)}</p></div>\` : ""}
+          \${data.wiki?.reception ? \`<div class="dossier-section"><strong>Reception & Box Office Notes</strong><p>\${esc(data.wiki.reception)}</p></div>\` : ""}
+          \${!data.wiki?.production && !data.wiki?.controversies && data.wiki?.summary ? \`<div class="dossier-section"><strong>Background & Trivia</strong><p>\${esc(data.wiki.summary)}</p></div>\` : ""}
 
-      if (seasons.length) {
-        const firstSeason = seasons.find((s) => s.season_number > 0) || seasons[0];
-        openSeason(id, firstSeason.season_number);
+          \${data.collection?.parts?.length ? \`
+            <h2>Collection / Franchise: \${esc(data.collection.name)}</h2>
+            <div class="rail">\${data.collection.parts.map((p) => mediaCard(p, "movie")).join("")}</div>
+          \` : ""}
+
+          <h2>Articles & Coverage About \${esc(title)}</h2>
+          \${renderNewsList(data.news || [])}
+        \`;
+
+        if (seasons.length) {
+          const firstSeason = seasons.find((s) => s.season_number > 0) || seasons[0];
+          openSeason(id, firstSeason.season_number);
+        }
+      } catch (err) {
+        showErr(err);
       }
     }
 
     async function openSeason(tvId, seasonNumber) {
       const target = document.getElementById("seasonEpisodes");
       if (!target) return;
-      target.innerHTML = \`<div class="status-msg">Loading Season \${seasonNumber} episodes...</div>\`;
-      const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}\`);
-      const eps = data.season?.episodes || [];
-      target.innerHTML = eps.map((ep) => \`
-        <div class="ep-card" onclick="openEpisode(\${tvId}, \${seasonNumber}, \${ep.episode_number})">
-          <div><strong>E\${ep.episode_number}: \${esc(ep.name)}</strong> <span class="muted">(\${esc(ep.air_date || "TBA")})</span></div>
-          <div class="card-sub">\${esc(ep.overview || "")}</div>
-        </div>
-      \`).join("");
+      try {
+        target.innerHTML = \`<div class="status-msg">Loading Season \${seasonNumber} episodes...</div>\`;
+        const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}\`);
+        const eps = data.season?.episodes || [];
+        target.innerHTML = eps.map((ep) => \`
+          <div class="ep-card" onclick="openEpisode(\${tvId}, \${seasonNumber}, \${ep.episode_number})">
+            <div><strong>E\${ep.episode_number}: \${esc(ep.name)}</strong> <span class="muted">(\${esc(ep.air_date || "TBA")})</span></div>
+            <div class="card-sub">\${esc(ep.overview || "")}</div>
+          </div>
+        \`).join("");
+      } catch (err) {
+        target.innerHTML = \`<div class="err-box">\${esc(err.message)}</div>\`;
+      }
     }
 
     async function openEpisode(tvId, seasonNumber, episodeNumber) {
       const root = document.getElementById("appRoot");
-      root.innerHTML = \`<div class="status-msg">Loading episode dossier, trivia, and news...</div>\`;
-      const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}/episode/\${episodeNumber}\`);
-      const ep = data.episode;
-      const show = data.show;
-      root.innerHTML = \`
-        <button class="pill" onclick="openTitle('tv', \${tvId})">← Back to \${esc(show?.name || "Show")}</button>
-        <h2>\${esc(show?.name || "")} — S\${seasonNumber}E\${episodeNumber}: \${esc(ep?.name || "")}</h2>
-        <div class="dossier-section">
-          <p class="muted">Air Date: \${esc(ep?.air_date || "Upcoming / TBA")} · Rating: \${ep?.vote_average ? ep.vote_average.toFixed(1) + "/10" : "N/A"}</p>
-          <p>\${esc(ep?.overview || "")}</p>
-        </div>
-        \${data.wiki?.production || data.wiki?.controversies || data.wiki?.summary ? \`
+      try {
+        root.innerHTML = \`<div class="status-msg">Loading episode dossier, trivia, and news...</div>\`;
+        const data = await api(\`/api/tv/\${tvId}/season/\${seasonNumber}/episode/\${episodeNumber}\`);
+        const ep = data.episode;
+        const show = data.show;
+        root.innerHTML = \`
+          <button class="pill" onclick="openTitle('tv', \${tvId})">← Back to \${esc(show?.name || "Show")}</button>
+          <h2>\${esc(show?.name || "")} — S\${seasonNumber}E\${episodeNumber}: \${esc(ep?.name || "")}</h2>
           <div class="dossier-section">
-            <strong>Behind the Scenes, Trivia & Notes</strong>
-            <p>\${esc(data.wiki.production || data.wiki.controversies || data.wiki.summary)}</p>
+            <p class="muted">Air Date: \${esc(ep?.air_date || "Upcoming / TBA")} · Rating: \${ep?.vote_average ? ep.vote_average.toFixed(1) + "/10" : "N/A"}</p>
+            <p>\${esc(ep?.overview || "")}</p>
           </div>
-        \` : ""}
-        <h2>Episode Coverage & News</h2>
-        \${renderNewsList(data.news || [])}
-      \`;
+          \${data.wiki?.production || data.wiki?.controversies || data.wiki?.summary ? \`
+            <div class="dossier-section">
+              <strong>Behind the Scenes, Trivia & Notes</strong>
+              <p>\${esc(data.wiki.production || data.wiki.controversies || data.wiki.summary)}</p>
+            </div>
+          \` : ""}
+          <h2>Episode Coverage & News</h2>
+          \${renderNewsList(data.news || [])}
+        \`;
+      } catch (err) {
+        showErr(err);
+      }
     }
 
     async function openPerson(personId) {
       const root = document.getElementById("appRoot");
-      root.innerHTML = \`<div class="status-msg">Loading person profile and filmography...</div>\`;
-      const data = await api(\`/api/person/\${personId}\`);
-      const p = data.person;
-      const credits = (p?.combined_credits?.cast || p?.combined_credits?.crew || []).slice(0, 20);
-      root.innerHTML = \`
-        <h2>\${esc(p?.name || "Person")}</h2>
-        <div class="dossier-section"><p>\${esc(p?.biography || data.wiki?.summary || "No biography available.")}</p></div>
-        <h2>Credits</h2>
-        <div class="rail">\${credits.map((c) => mediaCard(c, c.media_type)).join("")}</div>
-        <h2>Recent News</h2>
-        \${renderNewsList(data.news || [])}
-      \`;
+      try {
+        root.innerHTML = \`<div class="status-msg">Loading person profile and filmography...</div>\`;
+        const data = await api(\`/api/person/\${personId}\`);
+        const p = data.person;
+        const credits = (p?.combined_credits?.cast || p?.combined_credits?.crew || []).slice(0, 20);
+        root.innerHTML = \`
+          <h2>\${esc(p?.name || "Person")}</h2>
+          <div class="dossier-section"><p>\${esc(p?.biography || data.wiki?.summary || "No biography available.")}</p></div>
+          <h2>Credits</h2>
+          <div class="rail">\${credits.map((c) => mediaCard(c, c.media_type)).join("")}</div>
+          <h2>Recent News</h2>
+          \${renderNewsList(data.news || [])}
+        \`;
+      } catch (err) {
+        showErr(err);
+      }
     }
 
     function renderSaved() {
@@ -668,30 +695,35 @@ export function renderAppHtml() {
         return;
       }
       searchTimer = setTimeout(async () => {
-        const res = await api("/api/search?q=" + encodeURIComponent(q));
-        let html = "";
-        const addGroup = (label, items, fn) => {
-          if (!items || !items.length) return;
-          html += \`<div class="search-cat">\${label}</div>\`;
-          html += items.slice(0, 5).map(fn).join("");
-        };
-        addGroup("Movies", res.movies, (m) => \`
-          <div class="search-item" onclick="closeSearch(); openTitle('movie', \${m.id})">
-            <span>\${esc(m.title)}</span><span class="muted">\${(m.release_date || "").slice(0, 4)}</span>
-          </div>
-        \`);
-        addGroup("TV Shows", res.tv, (t) => \`
-          <div class="search-item" onclick="closeSearch(); openTitle('tv', \${t.id})">
-            <span>\${esc(t.name)}</span><span class="muted">\${(t.first_air_date || "").slice(0, 4)}</span>
-          </div>
-        \`);
-        addGroup("People", res.people, (p) => \`
-          <div class="search-item" onclick="closeSearch(); openPerson(\${p.id})">
-            <span>\${esc(p.name)}</span><span class="muted">\${esc(p.known_for_department || "")}</span>
-          </div>
-        \`);
-        searchDropdown.innerHTML = html || \`<div class="search-item"><span class="muted">No matches</span></div>\`;
-        searchDropdown.classList.add("open");
+        try {
+          const res = await api("/api/search?q=" + encodeURIComponent(q));
+          let html = "";
+          const addGroup = (label, items, fn) => {
+            if (!items || !items.length) return;
+            html += \`<div class="search-cat">\${label}</div>\`;
+            html += items.slice(0, 5).map(fn).join("");
+          };
+          addGroup("Movies", res.movies, (m) => \`
+            <div class="search-item" onclick="closeSearch(); openTitle('movie', \${m.id})">
+              <span>\${esc(m.title)}</span><span class="muted">\${(m.release_date || "").slice(0, 4)}</span>
+            </div>
+          \`);
+          addGroup("TV Shows", res.tv, (t) => \`
+            <div class="search-item" onclick="closeSearch(); openTitle('tv', \${t.id})">
+              <span>\${esc(t.name)}</span><span class="muted">\${(t.first_air_date || "").slice(0, 4)}</span>
+            </div>
+          \`);
+          addGroup("People", res.people, (p) => \`
+            <div class="search-item" onclick="closeSearch(); openPerson(\${p.id})">
+              <span>\${esc(p.name)}</span><span class="muted">\${esc(p.known_for_department || "")}</span>
+            </div>
+          \`);
+          searchDropdown.innerHTML = html || \`<div class="search-item"><span class="muted">No matches</span></div>\`;
+          searchDropdown.classList.add("open");
+        } catch (err) {
+          searchDropdown.innerHTML = \`<div class="search-item"><span style="color:var(--err)">\${esc(err.message)}</span></div>\`;
+          searchDropdown.classList.add("open");
+        }
       }, 220);
     });
 
