@@ -1,0 +1,13 @@
+{
+  "name": "cineinfo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CineInfo - All-in-one cinema, TV schedule, ratings, awards, and deep editorial dossier hub on Cloudflare Workers",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
